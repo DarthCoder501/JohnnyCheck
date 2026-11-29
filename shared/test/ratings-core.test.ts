@@ -370,6 +370,79 @@ describe("instructor names from the Banner capture", () => {
         ],
       }),
     ).toEqual(["Joan E. DeBello"]);
+    expect(
+      instructorTextsFromCell({
+        nodeType: 1,
+        nodeName: "TD",
+        textContent: "Geoffrey Norman Dick (Primary)Joan E. DeBello",
+        childNodes: [
+          {
+            nodeType: 1,
+            nodeName: "SPAN",
+            textContent: "Geoffrey Norman Dick (Primary)Joan E. DeBello",
+            childNodes: [
+              {
+                nodeType: 1,
+                nodeName: "A",
+                className: "email instructor-contact-link",
+                textContent: "Geoffrey Norman Dick (Primary)",
+                childNodes: [
+                  {
+                    nodeType: 3,
+                    nodeName: "#text",
+                    textContent: "Geoffrey Norman Dick ",
+                  },
+                  {
+                    nodeType: 1,
+                    nodeName: "SPAN",
+                    className: "faculty-primary-indicator",
+                    textContent: "(Primary)",
+                  },
+                ],
+              },
+              { nodeType: 1, nodeName: "BR", textContent: "" },
+              {
+                nodeType: 1,
+                nodeName: "A",
+                className: "email instructor-contact-link",
+                textContent: "Joan E. DeBello",
+              },
+              { nodeType: 1, nodeName: "BR", textContent: "" },
+            ],
+          },
+        ],
+      }),
+    ).toEqual(["Geoffrey Norman Dick (Primary)", "Joan E. DeBello"]);
+    expect(
+      instructorTextsFromCell({
+        nodeType: 1,
+        nodeName: "TD",
+        textContent: "Jane DoeJoan E. DeBello",
+        childNodes: [
+          {
+            nodeType: 1,
+            nodeName: "SPAN",
+            textContent: "Jane DoeJoan E. DeBello",
+            childNodes: [
+              {
+                nodeType: 1,
+                nodeName: "A",
+                className: "email instructor-contact-link",
+                textContent: "Jane Doe",
+              },
+              { nodeType: 1, nodeName: "BR", textContent: "" },
+              {
+                nodeType: 1,
+                nodeName: "A",
+                className: "email instructor-contact-link",
+                textContent: "Joan E. DeBello",
+              },
+              { nodeType: 1, nodeName: "BR", textContent: "" },
+            ],
+          },
+        ],
+      }),
+    ).toEqual(["Jane Doe", "Joan E. DeBello"]);
   });
 
   it("does not query empty cells or placeholders", () => {

@@ -399,29 +399,30 @@ function isInstructorAnchor(node: InstructorCellNode): boolean {
   return node.className.split(/\s+/).includes("instructor-contact-link");
 }
 
+function instructorAnchorsIn(node: InstructorCellNode): InstructorCellNode[] {
+  const found: InstructorCellNode[] = [];
+  const children =
+    node.childNodes === undefined ? [] : Array.from(node.childNodes);
+  for (const child of children) {
+    if (isInstructorAnchor(child)) found.push(child);
+    else if (child.nodeType === ELEMENT_NODE)
+      found.push(...instructorAnchorsIn(child));
+  }
+  return found;
+}
+
 /**
- * Instructor names in one cell. Banner puts each person in `a.instructor-contact-link`, then a text
- * node (` (Primary)` or a single space) and a `<br>`. Those siblings are not part of the name.
+ * Instructor names in one cell. Banner puts each person in `a.instructor-contact-link`.
+ * Browse now wraps those links in the cell's render span, and `(Primary)` can sit inside the link.
  * An empty cell, or a placeholder with no link, returns nothing. Plain text is used only when the
  * cell has no instructor link.
  */
 export function instructorTextsFromCell(cell: InstructorCellNode): string[] {
-  const children =
-    cell.childNodes === undefined ? [] : Array.from(cell.childNodes);
-  let sawAnchor = false;
-  const names: string[] = [];
-  for (const child of children) {
-    if (!isInstructorAnchor(child)) {
-      continue;
-    }
-    sawAnchor = true;
-    const text = child.textContent ?? "";
-    if (!isPlaceholder(text)) {
-      names.push(text);
-    }
-  }
-  if (sawAnchor) {
-    return names;
+  const anchors = instructorAnchorsIn(cell);
+  if (anchors.length > 0) {
+    return anchors
+      .map((anchor) => anchor.textContent ?? "")
+      .filter((text) => !isPlaceholder(text));
   }
   const text = cell.textContent ?? "";
   if (isPlaceholder(text)) {

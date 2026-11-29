@@ -376,6 +376,41 @@ describe("extension grid", () => {
     expect(message.items[0]?.subject).toBe("COMPUTER SCIENCE - CCPS");
   });
 
+  it("paints Browse Classes when the results table has no grid role and the instructor link is nested", async () => {
+    const nested = `<span class="ng-binding"><a class="email instructor-contact-link" aria-haspopup="true" data-banner-id="${SECRET_ID}" data-term="${SECRET_TERM}" href="${SECRET_HREF}">Geoffrey Norman Dick <span class="faculty-primary-indicator">(Primary)</span></a><br><a class="email instructor-contact-link" href="${SECRET_HREF}">Joan E. DeBello</a><br></span>`;
+    const head = propertyHead();
+    const row = propertyRow({
+      courseReferenceNumber: "10946",
+      status: "16 of 25 seats remain.",
+      instructor: nested,
+      campus: " Queens Campus",
+      subjectDescription: "COMPUTER SCIENCE - CCPS",
+    });
+    const table = `<table class="ui-widget grid resizable"><caption>Class search results</caption><thead><tr role="row">${head}</tr></thead><tbody>${row}</tbody></table>`;
+    const window = mount(
+      `<div id="searchResultsParent"><div class="ui-widget-content"><ssb-class-search-results><div class="class-search-results-grid">${table}</div></ssb-class-search-results></div></div>`,
+    );
+    runContentScript(window.document, "8103");
+    await frameSettled(window);
+    expect(chips(window)).toHaveLength(2);
+    const message = messageFrom(window);
+    expect(message.items.map((item) => item.name)).toEqual([
+      "Geoffrey Norman Dick (Primary)",
+      "Joan E. DeBello",
+    ]);
+    expect(JSON.stringify(message)).not.toContain(SECRET_HREF);
+    expect(JSON.stringify(message)).not.toContain(SECRET_ID);
+    expect(JSON.stringify(message)).not.toContain(SECRET_TERM);
+    const cell = window.document.querySelector(
+      "td[data-property='instructor']",
+    );
+    const firstLink = cell?.querySelector("a.instructor-contact-link");
+    expect(firstLink?.nextElementSibling?.classList.contains("rspr-chip")).toBe(
+      false,
+    );
+    expect(firstLink?.parentElement?.querySelector(".rspr-chip")).not.toBeNull();
+  });
+
   it("paints after Register for Classes inserts the results parent", async () => {
     const window = mount(`<div id="other"></div>`);
     runContentScript(window.document, "8103");

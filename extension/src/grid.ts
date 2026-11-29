@@ -34,9 +34,8 @@ export interface ViewHost {
   MutationObserver: typeof MutationObserver;
 }
 
-/** Browse uses `table.grid`. The registration view uses `table.search-results-table`. */
-const GRID_SELECTOR =
-  'table.grid[role="grid"], table.search-results-table';
+/** Browse `table.grid` no longer sets role="grid". Registration uses `table.search-results-table`. */
+const GRID_SELECTOR = "table.grid, table.search-results-table";
 
 function headerLabel(header: Element): string {
   return (header.textContent ?? "").replace(/\s+/g, " ").trim().toLowerCase();

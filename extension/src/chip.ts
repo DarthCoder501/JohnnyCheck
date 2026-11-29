@@ -145,17 +145,9 @@ function createChip(
 }
 
 function instructorAnchors(cell: HTMLElement): Element[] {
-  const anchors: Element[] = [];
-  for (const node of cell.childNodes) {
-    if (node.nodeType !== ELEMENT_NODE || node.nodeName.toUpperCase() !== "A")
-      continue;
-    const anchor = node as Element;
-    const className = anchor.getAttribute("class") ?? "";
-    if (!className.split(/\s+/).includes("instructor-contact-link")) continue;
-    if (isPlaceholder(anchor.textContent)) continue;
-    anchors.push(anchor);
-  }
-  return anchors;
+  return [...cell.querySelectorAll("a.instructor-contact-link")].filter(
+    (anchor) => !isPlaceholder(anchor.textContent),
+  );
 }
 
 function anchorAt(
