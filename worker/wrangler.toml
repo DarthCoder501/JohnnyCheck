@@ -22,3 +22,10 @@ class_name = "RateLimits"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["RateLimits"]
+
+# One weekly cron: Monday 15:00 UTC in February, March, October, and November.
+# https://developers.cloudflare.com/workers/configuration/cron-triggers/
+# The handler skips the registrar page outside that season. The same run warms KV
+# up to the free-plan write cap. There is no second cron.
+[triggers]
+crons = ["0 15 * 2,3,10,11 MON"]

@@ -112,6 +112,7 @@ const PAGE = `<!DOCTYPE html>
 <h2>What Red Storm looks at</h2>
 <p>When you search for classes, Red Storm reads three things from each row on the page: the instructor’s name, the campus, and the subject. It uses only those three details to find that instructor’s public rating on RateMyProfessors.com. It does not read anything else on the page.</p>
 <p>Those details go to a small service we run to do the lookup (we call it “the worker”). If the worker doesn’t already have the rating saved, it asks RateMyProfessors.com for it using only the instructor’s last name and your school.</p>
+<p>Ahead of registration, the worker may look up those same public ratings on a schedule, before a student searches.</p>
 <h2>A random ID, not your identity</h2>
 <p>Each installation of Red Storm creates a random ID, like a made-up serial number. It’s used for one reason: to stop any single install from sending too many requests. It isn’t connected to you, your student record, or your name, and it isn’t saved alongside any rating. The counters that use it reset within minutes.</p>
 <h2>How long results are saved (cached)</h2>

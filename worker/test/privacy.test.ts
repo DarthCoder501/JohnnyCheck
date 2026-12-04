@@ -52,6 +52,9 @@ describe("GET /privacy", () => {
     expect(body).toContain("the instructor’s name, the campus, and the subject");
     expect(body).toContain("RateMyProfessors.com");
     expect(body).toContain("the instructor’s last name and your school");
+    expect(body).toContain(
+      "Ahead of registration, the worker may look up those same public ratings on a schedule, before a student searches.",
+    );
     expect(body).toContain("stop any single install from sending too many requests");
     expect(body).toContain("The counters that use it reset within minutes.");
     expect(body).toContain("Professors who have a rating: saved for 7 days.");

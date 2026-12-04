@@ -197,28 +197,14 @@ export async function handleRatings(
   };
 
   for (const item of parsed.request.items) {
-    const name = parseInstructor(item.name);
-    if (name === null) {
+    const saved = await rememberRating(item, env, budget, nowMs, written);
+    if (saved === null) {
       counts.skipped += 1;
       continue;
     }
-    const key = localCacheKey(
-      env.cacheVersion,
-      item.campus,
-      item.subject,
-      name,
-    );
-    const cached = await readFresh(env.RATINGS, key, nowMs);
-    if (cached !== null) {
-      kvHits += 1;
-    }
-    const result =
-      cached ?? (await searchSchools(item, name, env, budget, nowMs));
-    if (cached === null) {
-      await storeHit(env.RATINGS, key, result, nowMs, written);
-    }
-    results[item.key] = result;
-    counts[result.status] += 1;
+    if (saved.cached) kvHits += 1;
+    results[item.key] = saved.result;
+    counts[saved.result.status] += 1;
   }
 
   console.log(
@@ -233,4 +219,21 @@ export async function handleRatings(
 
   const response: RatingsResponse = { cacheVersion: env.cacheVersion, results };
   return Response.json(response);
+}
+
+/** One instructor: KV hit, or the school search, then `storeHit` for rated and unrated only. */
+export async function rememberRating(
+  item: RatingRequestItem,
+  env: Env,
+  budget: FetchBudget,
+  nowMs: number,
+  written: Set<string>,
+): Promise<{ key: string; result: RatingResult; cached: boolean } | null> {
+  const name = parseInstructor(item.name);
+  if (name === null) return null;
+  const key = localCacheKey(env.cacheVersion, item.campus, item.subject, name);
+  const cached = await readFresh(env.RATINGS, key, nowMs);
+  const result = cached ?? (await searchSchools(item, name, env, budget, nowMs));
+  if (cached === null) await storeHit(env.RATINGS, key, result, nowMs, written);
+  return { key, result, cached: cached !== null };
 }
