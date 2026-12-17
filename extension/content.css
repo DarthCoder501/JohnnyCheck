@@ -149,9 +149,438 @@ td.rspr-open {
   height: auto;
   max-height: none;
 }
+span.rspr-chip.rspr-recent-chip {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: flex-start !important;
+  margin-top: 0;
+}
+span.rspr-chip.rspr-recent-chip.rspr-recent-after-text {
+  margin-top: 2px;
+}
+button.rspr-recent-btn {
+  display: inline-flex !important;
+  flex-wrap: nowrap !important;
+  align-items: center;
+  gap: 5px;
+  box-sizing: border-box;
+  min-height: 24px;
+  margin: 0;
+  padding: 0 4px 0 2px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #148280 !important;
+  font-family: Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 400 !important;
+  line-height: 16px;
+  white-space: nowrap !important;
+  cursor: pointer;
+  text-decoration: none !important;
+}
+button.rspr-recent-btn .rspr-recent-label {
+  color: #148280 !important;
+  font-weight: 400 !important;
+  text-decoration: underline !important;
+  text-underline-offset: 2px;
+}
+button.rspr-recent-btn:hover,
+button.rspr-recent-btn:focus-visible,
+button.rspr-recent-btn.rspr-open {
+  background: #e8f4f3;
+}
+button.rspr-recent-btn:focus:not(:focus-visible),
+div.rspr-recent-panel button.rspr-recent-close:focus:not(:focus-visible),
+div.rspr-recent-panel button.rspr-recent-retry:focus:not(:focus-visible) {
+  outline: none !important;
+  box-shadow: none !important;
+}
+button.rspr-recent-btn:focus-visible {
+  outline: 2px solid #000 !important;
+  outline-offset: 2px;
+}
+button.rspr-recent-btn .rspr-recent-caret {
+  display: inline-block;
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-left: 1px;
+  margin-top: -2px;
+  border-right: 1.5px solid #148280;
+  border-bottom: 1.5px solid #148280;
+  transform: rotate(45deg);
+}
+button.rspr-recent-btn.rspr-open .rspr-recent-caret {
+  margin-top: 2px;
+  transform: rotate(225deg);
+}
+div.rspr-recent-panel {
+  position: fixed;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  border: 1px solid #c5d1d4;
+  border-radius: 3px;
+  background: #ffffff;
+  color: #222222;
+  font-family: Arial, sans-serif;
+  font-size: 12px;
+  line-height: 16px;
+  text-align: left;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+}
+div.rspr-recent-panel *,
+div.rspr-recent-panel *::before,
+div.rspr-recent-panel *::after {
+  box-sizing: border-box;
+}
+div.rspr-recent-panel .rspr-recent-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #148280;
+  color: #ffffff;
+  flex: 0 0 auto;
+}
+div.rspr-recent-panel .rspr-panel-mark {
+  display: block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-top: 5px;
+  background: #ffffff;
+  transform: rotate(45deg);
+}
+div.rspr-recent-panel .rspr-recent-heading-wrap {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+div.rspr-recent-panel .rspr-recent-title {
+  margin: 0;
+  padding: 0;
+  color: #ffffff;
+  font-family: Arial, sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 17px;
+  overflow-wrap: break-word;
+}
+div.rspr-recent-panel .rspr-recent-subtitle {
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+}
+div.rspr-recent-panel button.rspr-recent-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  margin: -3px -4px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #ffffff;
+  font-family: Arial, sans-serif;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+div.rspr-recent-panel button.rspr-recent-close:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+div.rspr-recent-panel button.rspr-recent-close:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 1px;
+}
+div.rspr-recent-panel button.rspr-recent-retry:focus-visible,
+div.rspr-recent-panel a.rspr-score:focus-visible {
+  outline: 2px solid #000;
+  outline-offset: 2px;
+}
+div.rspr-recent-panel .rspr-recent-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  background: #ffffff;
+}
+div.rspr-recent-panel ul.rspr-recent-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+div.rspr-recent-panel li.rspr-recent-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid #e7ebee;
+  background: #ffffff;
+}
+div.rspr-recent-panel li.rspr-recent-item:last-child {
+  border-bottom: 0;
+}
+div.rspr-recent-panel li.rspr-recent-item:hover {
+  background: #f7fafa;
+}
+div.rspr-recent-panel .rspr-recent-prof {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+div.rspr-recent-panel .rspr-recent-name {
+  color: #222222;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  overflow-wrap: break-word;
+}
+div.rspr-recent-panel .rspr-recent-terms {
+  color: #5c6570;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 14px;
+}
+div.rspr-recent-panel .rspr-recent-rating {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+div.rspr-recent-panel .rspr-recent-score-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+div.rspr-recent-panel .rspr-grade {
+  padding: 0 3px;
+  border-radius: 2px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 16px;
+  text-decoration: none;
+  font-variant-numeric: tabular-nums;
+}
+div.rspr-recent-panel .rspr-sep {
+  font-size: 12px;
+  line-height: 16px;
+  text-decoration: none;
+}
+div.rspr-recent-panel .rspr-recent-rating.rspr-high .rspr-grade,
+div.rspr-recent-panel .rspr-recent-rating.rspr-high .rspr-sep,
+div.rspr-recent-panel .rspr-recent-rating.rspr-high a.rspr-score,
+div.rspr-recent-panel .rspr-recent-rating.rspr-high a.rspr-score .rspr-meta,
+div.rspr-recent-panel .rspr-recent-rating.rspr-high a.rspr-score .rspr-out {
+  color: #0f6b3a;
+}
+div.rspr-recent-panel .rspr-recent-rating.rspr-high .rspr-grade {
+  background: #e7f6ee;
+}
+div.rspr-recent-panel .rspr-recent-rating.rspr-mid .rspr-grade,
+div.rspr-recent-panel .rspr-recent-rating.rspr-mid .rspr-sep,
+div.rspr-recent-panel .rspr-recent-rating.rspr-mid a.rspr-score,
+div.rspr-recent-panel .rspr-recent-rating.rspr-mid a.rspr-score .rspr-meta,
+div.rspr-recent-panel .rspr-recent-rating.rspr-mid a.rspr-score .rspr-out {
+  color: #7a4e00;
+}
+div.rspr-recent-panel .rspr-recent-rating.rspr-mid .rspr-grade {
+  background: #fff6de;
+}
+div.rspr-recent-panel .rspr-recent-rating.rspr-low .rspr-grade,
+div.rspr-recent-panel .rspr-recent-rating.rspr-low .rspr-sep,
+div.rspr-recent-panel .rspr-recent-rating.rspr-low a.rspr-score,
+div.rspr-recent-panel .rspr-recent-rating.rspr-low a.rspr-score .rspr-meta,
+div.rspr-recent-panel .rspr-recent-rating.rspr-low a.rspr-score .rspr-out {
+  color: #9f1d1c;
+}
+div.rspr-recent-panel .rspr-recent-rating.rspr-low .rspr-grade {
+  background: #fdecec;
+}
+div.rspr-recent-panel a.rspr-score {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 2px;
+  border-radius: 2px;
+  color: #148280;
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+div.rspr-recent-panel a.rspr-score .rspr-meta {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+div.rspr-recent-panel a.rspr-score .rspr-out {
+  margin-left: 4px;
+  text-decoration: none;
+}
+div.rspr-recent-panel a.rspr-score:hover {
+  background: #e8f4f3;
+}
+div.rspr-recent-panel .rspr-recent-rating.rspr-high a.rspr-score:hover {
+  background: #e7f6ee;
+}
+div.rspr-recent-panel .rspr-recent-rating.rspr-mid a.rspr-score:hover {
+  background: #fff6de;
+}
+div.rspr-recent-panel .rspr-recent-rating.rspr-low a.rspr-score:hover {
+  background: #fdecec;
+}
+div.rspr-recent-panel .rspr-note {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  border-radius: 2px;
+  background: #fff6de;
+  color: #7a4e00;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 16px;
+  white-space: nowrap;
+}
+div.rspr-recent-panel .rspr-plain {
+  color: #5c6570;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+div.rspr-recent-panel .rspr-recent-rating-loading {
+  display: inline-block;
+  padding: 1px 4px;
+  border-radius: 2px;
+  background: #eef2f5;
+  color: #5c6570;
+  font-size: 11px;
+  animation: rspr-pulse 1.2s ease-in-out infinite;
+}
+div.rspr-recent-panel .rspr-recent-loading {
+  padding: 8px 12px 10px;
+}
+div.rspr-recent-panel .rspr-recent-skeleton-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 7px 0;
+  border-bottom: 1px solid #eef2f5;
+}
+div.rspr-recent-panel .rspr-recent-skeleton-row:last-of-type {
+  border-bottom: 0;
+}
+div.rspr-recent-panel .rspr-recent-skeleton-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 auto;
+}
+div.rspr-recent-panel .rspr-recent-skeleton-bar {
+  display: block;
+  border-radius: 2px;
+  background: #eaeff2;
+  animation: rspr-pulse 1.2s ease-in-out infinite;
+}
+div.rspr-recent-panel .rspr-skel-name {
+  width: 60%;
+  height: 11px;
+}
+div.rspr-recent-panel .rspr-skel-term {
+  width: 40%;
+  height: 9px;
+}
+div.rspr-recent-panel .rspr-skel-score {
+  width: 84px;
+  height: 14px;
+}
+div.rspr-recent-panel .rspr-recent-loading-text {
+  margin: 6px 0 0;
+  color: #5c6570;
+  font-size: 11px;
+  text-align: center;
+}
+div.rspr-recent-panel .rspr-recent-state {
+  padding: 14px 12px;
+  text-align: center;
+}
+div.rspr-recent-panel .rspr-recent-state-title {
+  margin: 0;
+  color: #222222;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+div.rspr-recent-panel .rspr-recent-state-detail {
+  margin: 4px 0 0;
+  color: #5c6570;
+  font-size: 11px;
+  line-height: 15px;
+}
+div.rspr-recent-panel button.rspr-recent-retry {
+  margin-top: 10px;
+  padding: 3px 10px;
+  min-height: 26px;
+  border: 1px solid #148280;
+  border-radius: 2px;
+  background: #148280;
+  color: #ffffff;
+  font-family: Arial, sans-serif;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+div.rspr-recent-panel button.rspr-recent-retry:hover {
+  background: #0f6866;
+}
+div.rspr-recent-panel .rspr-recent-footer {
+  flex: 0 0 auto;
+  padding: 6px 12px;
+  background: #f7fafa;
+  border-top: 1px solid #e7ebee;
+  color: #5c6570;
+  font-size: 11px;
+  line-height: 14px;
+}
+@keyframes rspr-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button.rspr-recent-btn,
+  button.rspr-recent-btn .rspr-recent-caret {
+    transition: none;
+  }
+  div.rspr-recent-panel .rspr-recent-skeleton-bar,
+  div.rspr-recent-panel .rspr-recent-rating-loading {
+    animation: none;
+  }
+}
 @media (forced-colors: active) {
   span.rspr-chip .rspr-mark,
-  span.rspr-chip .rspr-mark.rspr-quiet {
+  span.rspr-chip .rspr-mark.rspr-quiet,
+  div.rspr-recent-panel .rspr-panel-mark {
     background: CanvasText !important;
     border: 1px solid CanvasText;
   }
@@ -162,7 +591,30 @@ td.rspr-open {
   span.rspr-chip .rspr-sep,
   span.rspr-chip a.rspr-score .rspr-meta,
   span.rspr-chip a.rspr-score .rspr-out,
-  span.rspr-chip .rspr-plain {
+  span.rspr-chip .rspr-plain,
+  button.rspr-recent-btn,
+  button.rspr-recent-btn .rspr-recent-label {
+    color: CanvasText !important;
+    background: transparent !important;
+  }
+  div.rspr-recent-panel,
+  div.rspr-recent-panel .rspr-recent-header,
+  div.rspr-recent-panel .rspr-recent-footer,
+  div.rspr-recent-panel button.rspr-recent-close,
+  div.rspr-recent-panel button.rspr-recent-retry {
+    color: CanvasText !important;
+    background: Canvas !important;
+    border-color: CanvasText !important;
+  }
+  div.rspr-recent-panel .rspr-recent-title,
+  div.rspr-recent-panel .rspr-recent-subtitle,
+  div.rspr-recent-panel .rspr-recent-name,
+  div.rspr-recent-panel .rspr-recent-terms,
+  div.rspr-recent-panel .rspr-grade,
+  div.rspr-recent-panel .rspr-sep,
+  div.rspr-recent-panel a.rspr-score,
+  div.rspr-recent-panel .rspr-note,
+  div.rspr-recent-panel .rspr-plain {
     color: CanvasText !important;
     background: transparent !important;
   }

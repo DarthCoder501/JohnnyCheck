@@ -1,5 +1,6 @@
 import { CLIENT_ID_HEADER } from "../../shared/src/contract";
 import { DurableObject } from "cloudflare:workers";
+import { handleCourseProfessors } from "./course-professors";
 import { handleCachedRatings } from "./edge";
 import { type Env as RatingsEnv } from "./ratings";
 
@@ -85,10 +86,10 @@ function clientKey(request: Request): string | null {
   return raw.toLowerCase();
 }
 
-export async function handleLimitedRatings(
+async function checkLimits(
   request: Request,
   env: Env,
-): Promise<Response> {
+): Promise<Response | null> {
   const ip = request.headers.get("CF-Connecting-IP") ?? "";
   let decision: LimitDecision;
   try {
@@ -115,5 +116,23 @@ export async function handleLimitedRatings(
       { status: 400 },
     );
   }
+  return null;
+}
+
+export async function handleLimitedRatings(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  const blocked = await checkLimits(request, env);
+  if (blocked !== null) return blocked;
   return handleCachedRatings(request, env);
+}
+
+export async function handleLimitedCourseProfessors(
+  request: Request,
+  env: Env,
+): Promise<Response> {
+  const blocked = await checkLimits(request, env);
+  if (blocked !== null) return blocked;
+  return handleCourseProfessors(request, env);
 }

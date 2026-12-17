@@ -9,7 +9,15 @@ import {
   type RatingsQueryReply,
   type ViewHost,
 } from "./grid";
-import { pageDeliver, pageLocal, pageWake, type LocalRatings } from "./paint";
+import {
+  pageDeliver,
+  pageDeliverCourse,
+  pageDeliverRatings,
+  pageLocal,
+  pageWake,
+  type LocalRatings,
+} from "./paint";
+import type { DeliverCourse, DeliverRatings } from "./recent-professors";
 
 const CLASS_SEARCH_PORT = "8103";
 
@@ -128,6 +136,8 @@ export function runContentScript(
   local?: LocalRatings,
   deliver?: (message: RatingsQueryMessage) => void,
   wake?: () => void,
+  deliverCourse?: DeliverCourse,
+  deliverRatings?: DeliverRatings,
 ): ContentSession | null {
   if (port !== CLASS_SEARCH_PORT) return null;
   const host = view ?? viewHost(doc.defaultView);
@@ -144,10 +154,13 @@ export function runContentScript(
   let showing = false;
 
   const clearChips = () => {
-    if (scope === null) return;
-    for (const chip of scope.querySelectorAll(".rspr-chip")) chip.remove();
-    for (const cell of scope.querySelectorAll("td.rspr-cell"))
-      cell.classList.remove("rspr-cell");
+    if (scope !== null) {
+      for (const chip of scope.querySelectorAll(".rspr-chip")) chip.remove();
+      for (const cell of scope.querySelectorAll("td.rspr-cell"))
+        cell.classList.remove("rspr-cell");
+    }
+    const panel = doc.getElementById("rspr-recent-panel");
+    if (isElement(panel)) panel.remove();
   };
   const stop = () => {
     finder?.disconnect();
@@ -171,7 +184,16 @@ export function runContentScript(
     finder?.disconnect();
     finder = null;
     scope = next;
-    watch = observeGrid(scope, cacheVersion, host, local, deliver, wake);
+    watch = observeGrid(
+      scope,
+      cacheVersion,
+      host,
+      local,
+      deliver,
+      wake,
+      deliverCourse,
+      deliverRatings,
+    );
   };
   const applyEnabled = (on: boolean) => {
     showing = on;
@@ -266,6 +288,8 @@ if (page !== undefined) {
       pageLocal(),
       pageDeliver((reply) => session?.applyReply(reply)),
       pageWake(),
+      pageDeliverCourse(),
+      pageDeliverRatings(),
     );
   }
 }

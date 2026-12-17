@@ -2,6 +2,7 @@
 name = "red-storm-prof-ratings"
 main = "src/index.ts"
 compatibility_date = "2026-10-26"
+compatibility_flags = ["allow_custom_ports"]
 workers_dev = true
 
 [vars]

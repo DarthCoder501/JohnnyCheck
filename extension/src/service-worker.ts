@@ -4,17 +4,23 @@ import {
   CLIENT_ID_HEADER,
   STORAGE_KEYS,
   VERSION_CHECK_INTERVAL_MS,
+  parseCourseProfessorsRequest,
+  parseCourseProfessorsResponse,
   parseRatingsResponse,
   parseVersionResponse,
+  unavailableCourseProfessors,
   unavailableResult,
+  type CourseProfessorsRequest,
+  type CourseProfessorsResponse,
   type RatingRequestItem,
   type RatingResult,
   type RatingsResponse,
 } from "../../shared/src/contract";
-import { isRatingKey } from "../../shared/src/keys";
+import { isCacheKey } from "../../shared/src/keys";
 
 const ORIGIN = "https://red-storm-prof-ratings.johnnycheck.workers.dev";
 export const RATINGS_ENDPOINT = `${ORIGIN}${API_PATHS.ratings}`;
+export const COURSE_PROFESSORS_ENDPOINT = `${ORIGIN}${API_PATHS.courseProfessors}`;
 export const VERSION_ENDPOINT = `${ORIGIN}${API_PATHS.version}`;
 
 const BLOCKED_UNTIL_KEY = "meta:ratingsBlockedUntil";
@@ -33,6 +39,7 @@ export interface Area extends Stored {
 }
 
 const inflight = new Map<string, Promise<RatingsResponse>>();
+const inflightCourse = new Map<string, Promise<CourseProfessorsResponse>>();
 
 function wire(items: readonly RatingRequestItem[]): RatingRequestItem[] {
   return items.map((item) => ({
@@ -165,6 +172,89 @@ export async function fetchRatings(
   return { cacheVersion, results };
 }
 
+async function sendCourseProfessors(
+  request: CourseProfessorsRequest,
+  clientId: string,
+  session: Stored,
+  fetchImpl: typeof fetch,
+): Promise<CourseProfessorsResponse> {
+  let response: Response;
+  try {
+    response = await fetchImpl(COURSE_PROFESSORS_ENDPOINT, {
+      method: "POST",
+      credentials: "omit",
+      headers: {
+        "content-type": "application/json",
+        [CLIENT_ID_HEADER]: clientId,
+      },
+      body: JSON.stringify({
+        subject: request.subject,
+        courseNumber: request.courseNumber,
+        campus: request.campus,
+      }),
+    });
+  } catch {
+    console.warn(JSON.stringify({ event: "course_professors_fetch", status: 0 }));
+    return unavailableCourseProfessors();
+  }
+  if (response.status === 429) {
+    try {
+      await session.set({ [BLOCKED_UNTIL_KEY]: Date.now() + BLOCK_MS });
+    } catch {
+      // still rate-limited
+    }
+    console.warn(JSON.stringify({ event: "course_professors_fetch", status: 429 }));
+    return unavailableCourseProfessors();
+  }
+  if (response.status !== 200) {
+    console.warn(
+      JSON.stringify({
+        event: "course_professors_fetch",
+        status: response.status,
+      }),
+    );
+    return unavailableCourseProfessors();
+  }
+  try {
+    return (
+      parseCourseProfessorsResponse(await response.json()) ??
+      unavailableCourseProfessors()
+    );
+  } catch {
+    return unavailableCourseProfessors();
+  }
+}
+
+/** Looks up recent professors for one course with shared in-flight deduplication and 429 cooldown. */
+export async function fetchCourseProfessors(
+  request: CourseProfessorsRequest,
+  local: Stored,
+  session: Stored,
+  fetchImpl: typeof fetch = globalThis.fetch,
+): Promise<CourseProfessorsResponse> {
+  if (await coolingDown(session)) {
+    return unavailableCourseProfessors();
+  }
+  const clientId = await readClientId(local);
+  const key = JSON.stringify([
+    request.subject,
+    request.courseNumber,
+    request.campus,
+  ]);
+  const existing = inflightCourse.get(key);
+  if (existing) return existing;
+  const promise = sendCourseProfessors(
+    request,
+    clientId,
+    session,
+    fetchImpl,
+  ).finally(() => {
+    if (inflightCourse.get(key) === promise) inflightCourse.delete(key);
+  });
+  inflightCourse.set(key, promise);
+  return promise;
+}
+
 let versionInflight: Promise<void> | null = null;
 
 async function stamp(session: Area, nowMs: number): Promise<void> {
@@ -230,7 +320,7 @@ export function checkVersion(
       flushed = parsed.cacheVersion > localVersion;
       if (flushed) {
         const all = await local.get(null);
-        const stale = Object.keys(all).filter((key) => isRatingKey(key));
+        const stale = Object.keys(all).filter((key) => isCacheKey(key));
         if (stale.length > 0) await local.remove(stale);
         await local.set({ [STORAGE_KEYS.cacheVersion]: parsed.cacheVersion });
       }
@@ -296,6 +386,20 @@ function isVersionCheck(message: unknown): boolean {
   );
 }
 
+function courseRequestFrom(message: unknown): CourseProfessorsRequest | null {
+  if (
+    typeof message !== "object" ||
+    message === null ||
+    !("courseProfessors" in message)
+  ) {
+    return null;
+  }
+  const parsed = parseCourseProfessorsRequest(
+    (message as { courseProfessors?: unknown }).courseProfessors,
+  );
+  return parsed.ok ? parsed.request : null;
+}
+
 function listen(): void {
   const local = chrome.storage?.local;
   const session = chrome.storage?.session;
@@ -316,6 +420,18 @@ function listen(): void {
         Date.now(),
       );
       return;
+    }
+    const courseReq = courseRequestFrom(message);
+    if (courseReq !== null) {
+      void fetchCourseProfessors(
+        courseReq,
+        storedArea(local),
+        storedArea(session),
+      ).then(
+        (reply) => sendResponse(reply),
+        () => sendResponse(unavailableCourseProfessors()),
+      );
+      return true;
     }
     const items = itemsFrom(message);
     if (items === null) return;
