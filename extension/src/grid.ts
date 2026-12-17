@@ -2,12 +2,14 @@ import {
   type RatingRequestItem,
   type RatingsResponse,
 } from "../../shared/src/contract";
-import { localCacheKey } from "../../shared/src/keys";
+import { courseCacheKey, localCacheKey } from "../../shared/src/keys";
 import {
   instructorTextsFromCell,
   parseInstructor,
   type InstructorCellNode,
 } from "../../shared/src/names";
+import { cleanText } from "../../shared/src/normalize";
+import { isPlaceholder } from "../../shared/src/placeholders";
 import {
   canPaintInstructor,
   instructorChip,
@@ -21,6 +23,13 @@ import {
   type LocalRatings,
   type Paintable,
 } from "./paint";
+import {
+  createRecentController,
+  type CourseSlotInfo,
+  type DeliverCourse,
+  type DeliverRatings,
+  type RecentController,
+} from "./recent-professors";
 
 /** Content script to service worker. The service worker answers with `RatingsQueryReply`. */
 export interface RatingsQueryMessage {
@@ -55,10 +64,68 @@ function columnCell(
   return row.querySelectorAll(":scope > td")[index] ?? null;
 }
 
+function columnCellAny(
+  row: Element,
+  headers: readonly Element[],
+  properties: readonly string[],
+  labels: readonly string[],
+  keyed: boolean,
+): Element | null {
+  if (keyed) {
+    for (const property of properties) {
+      const found = row.querySelector(`:scope > td[data-property="${property}"]`);
+      if (found !== null) return found;
+    }
+    return null;
+  }
+  const index = headers.findIndex((header) =>
+    labels.includes(headerLabel(header)),
+  );
+  if (index < 0) return null;
+  return row.querySelectorAll(":scope > td")[index] ?? null;
+}
+
 function columnText(cell: Element | null): string | null {
   if (cell === null) return null;
   const text = cell.textContent ?? "";
   return text.trim() === "" ? null : text;
+}
+
+/**
+ * Extracts `(subject, courseNumber)` for an unassigned row.
+ * Handles both separate Subject + Course Number columns and combined cells like `CUS 1115`.
+ */
+function resolveCourseParts(
+  rawSubject: string | null,
+  rawCourseNumber: string | null,
+): { subject: string; courseNumber: string } | null {
+  const subjectText = rawSubject !== null ? cleanText(rawSubject) : "";
+  const courseText = rawCourseNumber !== null ? cleanText(rawCourseNumber) : "";
+  if (courseText === "") return null;
+
+  const combined = /^([A-Za-z]{2,6})\s+([0-9][A-Za-z0-9-]*)$/.exec(courseText);
+  if (combined !== null) {
+    const code = combined[1] ?? "";
+    const num = combined[2] ?? "";
+    if (num === "") return null;
+    return {
+      subject: subjectText !== "" ? subjectText : code,
+      courseNumber: num,
+    };
+  }
+
+  if (subjectText === "") return null;
+  return { subject: subjectText, courseNumber: courseText };
+}
+
+interface UnassignedSlot {
+  cell: HTMLElement;
+  course: CourseSlotInfo;
+}
+
+interface CollectedGrid {
+  slots: Paintable[];
+  unassigned: UnassignedSlot[];
 }
 
 function dataRows(table: Element): Element[] {
@@ -93,8 +160,9 @@ function isGrid(root: ParentNode): root is Element {
   );
 }
 
-function collectSlots(root: ParentNode, cacheVersion: number): Paintable[] {
+function collectGrid(root: ParentNode, cacheVersion: number): CollectedGrid {
   const slots: Paintable[] = [];
+  const unassigned: UnassignedSlot[] = [];
   for (const table of resultTables(root)) {
     const headers = [...table.querySelectorAll(":scope > thead > tr > th")];
     const keyed = table.querySelector("[data-property]") !== null;
@@ -130,6 +198,7 @@ function collectSlots(root: ParentNode, cacheVersion: number): Paintable[] {
           ? null
           : columnCell(row, headers, "subject", "subject", false));
       const subject = columnText(subjectCell);
+      let rowAdded = 0;
       for (let index = 0; index < names.length; index += 1) {
         const name = names[index];
         const linked = canPaintInstructor(cell, index);
@@ -137,6 +206,9 @@ function collectSlots(root: ParentNode, cacheVersion: number): Paintable[] {
           continue;
         const parsed = parseInstructor(name);
         if (parsed === null) continue;
+        rowAdded += 1;
+        // Remove any prior recent-professors trigger if Banner filled in a real instructor
+        cell.querySelector(":scope > .rspr-recent-chip")?.remove();
         const key = localCacheKey(cacheVersion, campus, subject, parsed);
         const item: RatingRequestItem = { key, name, campus, subject };
         slots.push({
@@ -151,9 +223,49 @@ function collectSlots(root: ParentNode, cacheVersion: number): Paintable[] {
           },
         });
       }
+      if (
+        rowAdded === 0 &&
+        (names.length === 0 || names.every((n) => isPlaceholder(n)))
+      ) {
+        const rawCourseNumber = columnText(
+          columnCellAny(
+            row,
+            headers,
+            ["courseNumber"],
+            ["course number", "course"],
+            keyed,
+          ),
+        );
+        const rawCourseTitle = columnText(
+          columnCellAny(
+            row,
+            headers,
+            ["courseTitle"],
+            ["title", "course title"],
+            keyed,
+          ),
+        );
+        const parts = resolveCourseParts(subject, rawCourseNumber);
+        if (parts !== null) {
+          unassigned.push({
+            cell,
+            course: {
+              cacheKey: courseCacheKey(
+                cacheVersion,
+                parts.subject,
+                parts.courseNumber,
+              ),
+              subject: parts.subject,
+              courseNumber: parts.courseNumber,
+              courseTitle: rawCourseTitle !== null ? cleanText(rawCourseTitle) : null,
+              campus,
+            },
+          });
+        }
+      }
     }
   }
-  return slots;
+  return { slots, unassigned };
 }
 
 /** Loading diamonds for real names, plus the request the service worker will answer. No fetch. */
@@ -163,7 +275,7 @@ export function scanGrid(
 ): RatingsQueryMessage {
   const items: RatingRequestItem[] = [];
   const seen = new Set<string>();
-  for (const slot of collectSlots(root, cacheVersion)) {
+  for (const slot of collectGrid(root, cacheVersion).slots) {
     slot.show("loading");
     if (seen.has(slot.key)) continue;
     seen.add(slot.key);
@@ -180,16 +292,33 @@ export function observeGrid(
   local?: LocalRatings,
   deliver?: (message: RatingsQueryMessage) => void,
   wake?: () => void,
+  deliverCourse?: DeliverCourse,
+  deliverRatings?: DeliverRatings,
 ): { disconnect(): void; applyReply(reply: RatingsQueryReply): void } {
   let frame: number | null = null;
   let stopped = false;
   let pass = 0;
   let pending = new Map<string, Paintable[]>();
+  const recent: RecentController | null =
+    parent.ownerDocument !== null
+      ? createRecentController(
+          parent.ownerDocument,
+          local,
+          deliverCourse,
+          deliverRatings,
+        )
+      : null;
   const scan = () => {
     frame = null;
     if (stopped) return;
     const mine = ++pass;
-    const slots = collectSlots(parent, cacheVersion);
+    const { slots, unassigned } = collectGrid(parent, cacheVersion);
+    if (recent !== null) {
+      for (const entry of unassigned) {
+        recent.mountTrigger(entry.cell, entry.course);
+      }
+      recent.reconcile();
+    }
     void paintSlots(
       slots,
       local,
@@ -217,6 +346,7 @@ export function observeGrid(
     disconnect() {
       stopped = true;
       observer.disconnect();
+      recent?.close();
     },
     applyReply(reply) {
       if (stopped) return;

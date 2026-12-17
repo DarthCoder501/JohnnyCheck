@@ -8,6 +8,7 @@ import {
 
 export const API_PATHS = {
   ratings: "/v1/ratings",
+  courseProfessors: "/v1/course-professors",
   version: "/v1/version",
 } as const;
 
@@ -80,6 +81,8 @@ export const MAX_ITEM_KEY_LENGTH = 300;
 export const MAX_ITEM_NAME_LENGTH = 200;
 export const MAX_ITEM_CAMPUS_LENGTH = 100;
 export const MAX_ITEM_SUBJECT_LENGTH = 200;
+export const MAX_COURSE_NUMBER_LENGTH = 40;
+export const MAX_RECENT_PROFESSORS = 10;
 
 export type MatchConfidence = "exact" | "possible";
 
@@ -163,6 +166,37 @@ export interface RatingsResponse {
 
 export interface VersionResponse {
   cacheVersion: number;
+}
+
+export interface CourseProfessorsRequest {
+  subject: string;
+  courseNumber: string;
+  campus: string | null;
+}
+
+export interface RecentProfessor {
+  name: string;
+  terms: string[];
+  campus: string | null;
+  ratingKey: string;
+  rating: RatingResult | null;
+}
+
+export interface CourseProfessorsResponse {
+  cacheVersion: number;
+  status: "ok" | "unavailable";
+  subjectCode: string | null;
+  courseTitle: string | null;
+  termsSearched: string[];
+  professors: RecentProfessor[];
+  totalCount: number;
+  ttlSeconds?: number;
+}
+
+export interface StoredCourseProfessors {
+  response: CourseProfessorsResponse;
+  /** Epoch milliseconds. */
+  expiresAt: number;
 }
 
 export const STORAGE_KEYS = {
@@ -336,4 +370,130 @@ export function isFreshStoredRating(
   nowMs: number,
 ): value is StoredRating {
   return isStoredRating(value) && value.expiresAt > nowMs;
+}
+
+export function unavailableCourseProfessors(
+  cacheVersion = 1,
+): CourseProfessorsResponse {
+  return {
+    cacheVersion,
+    status: "unavailable",
+    subjectCode: null,
+    courseTitle: null,
+    termsSearched: [],
+    professors: [],
+    totalCount: 0,
+  };
+}
+
+export type CourseProfessorsRequestParse =
+  | { ok: true; request: CourseProfessorsRequest }
+  | { ok: false; error: string };
+
+export function parseCourseProfessorsRequest(
+  body: unknown,
+): CourseProfessorsRequestParse {
+  if (!isRecord(body)) {
+    return { ok: false, error: "Body must be a JSON object." };
+  }
+  const { subject, courseNumber, campus } = body;
+  if (
+    typeof subject !== "string" ||
+    subject.trim() === "" ||
+    subject.length > MAX_ITEM_SUBJECT_LENGTH
+  ) {
+    return { ok: false, error: "subject must be a non-empty string." };
+  }
+  if (
+    typeof courseNumber !== "string" ||
+    courseNumber.trim() === "" ||
+    courseNumber.length > MAX_COURSE_NUMBER_LENGTH
+  ) {
+    return { ok: false, error: "courseNumber must be a non-empty string." };
+  }
+  if (
+    campus !== undefined &&
+    campus !== null &&
+    (typeof campus !== "string" || campus.length > MAX_ITEM_CAMPUS_LENGTH)
+  ) {
+    return { ok: false, error: "campus must be a string or null." };
+  }
+  return {
+    ok: true,
+    request: {
+      subject: subject.trim(),
+      courseNumber: courseNumber.trim(),
+      campus: campus ?? null,
+    },
+  };
+}
+
+function isRecentProfessor(value: unknown): value is RecentProfessor {
+  if (!isRecord(value)) return false;
+  if (
+    typeof value.name !== "string" ||
+    value.name.trim() === "" ||
+    !Array.isArray(value.terms) ||
+    !value.terms.every((term) => typeof term === "string") ||
+    !isNullableString(value.campus) ||
+    typeof value.ratingKey !== "string"
+  ) {
+    return false;
+  }
+  return value.rating === null || isRatingResult(value.rating);
+}
+
+export function parseCourseProfessorsResponse(
+  value: unknown,
+): CourseProfessorsResponse | null {
+  if (
+    !isRecord(value) ||
+    !isNonNegativeInteger(value.cacheVersion) ||
+    (value.status !== "ok" && value.status !== "unavailable") ||
+    !isNullableString(value.subjectCode) ||
+    !isNullableString(value.courseTitle) ||
+    !Array.isArray(value.termsSearched) ||
+    !value.termsSearched.every((term) => typeof term === "string") ||
+    !Array.isArray(value.professors) ||
+    !isNonNegativeInteger(value.totalCount)
+  ) {
+    return null;
+  }
+  if (value.ttlSeconds !== undefined && !isTtl(value.ttlSeconds)) {
+    return null;
+  }
+  const professors = value.professors.filter(isRecentProfessor);
+  return {
+    cacheVersion: value.cacheVersion,
+    status: value.status,
+    subjectCode: value.subjectCode,
+    courseTitle: value.courseTitle,
+    termsSearched: value.termsSearched,
+    professors,
+    totalCount: value.totalCount,
+    ...(value.ttlSeconds !== undefined ? { ttlSeconds: value.ttlSeconds } : {}),
+  };
+}
+
+export function toStoredCourseProfessors(
+  response: CourseProfessorsResponse,
+  nowMs: number,
+): StoredCourseProfessors | null {
+  if (response.status !== "ok") return null;
+  const ttl = response.ttlSeconds ?? TTL_SHORT_SECONDS;
+  if (!isTtl(ttl)) return null;
+  return {
+    response,
+    expiresAt: nowMs + ttl * 1000,
+  };
+}
+
+export function isFreshStoredCourseProfessors(
+  value: unknown,
+  nowMs: number,
+): value is StoredCourseProfessors {
+  if (!isRecord(value) || !isFiniteNumber(value.expiresAt)) return false;
+  if (value.expiresAt <= nowMs) return false;
+  const parsed = parseCourseProfessorsResponse(value.response);
+  return parsed !== null && parsed.status === "ok";
 }

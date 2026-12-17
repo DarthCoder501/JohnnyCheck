@@ -1,8 +1,12 @@
 import {
   isCacheable,
   isRatingResult,
+  parseCourseProfessorsResponse,
   parseRatingsResponse,
   toStoredRating,
+  unavailableCourseProfessors,
+  type CourseProfessorsRequest,
+  type CourseProfessorsResponse,
   type RatingRequestItem,
   type RatingResult,
   type RatingsResponse,
@@ -141,5 +145,45 @@ export function pageDeliver(
       },
       () => undefined,
     );
+  };
+}
+
+/** Promise-returning ratings lookup for on-demand dropdowns. */
+export function pageDeliverRatings():
+  | ((message: { items: RatingRequestItem[] }) => Promise<RatingsResponse | null>)
+  | undefined {
+  if (
+    typeof chrome === "undefined" ||
+    chrome.runtime?.sendMessage === undefined
+  )
+    return undefined;
+  return async (message) => {
+    try {
+      const value: unknown = await chrome.runtime.sendMessage(message);
+      return parseRatingsResponse(value);
+    } catch {
+      return null;
+    }
+  };
+}
+
+/** Content script to service worker for recent professors of an unassigned course. */
+export function pageDeliverCourse():
+  | ((request: CourseProfessorsRequest) => Promise<CourseProfessorsResponse>)
+  | undefined {
+  if (
+    typeof chrome === "undefined" ||
+    chrome.runtime?.sendMessage === undefined
+  )
+    return undefined;
+  return async (request) => {
+    try {
+      const value: unknown = await chrome.runtime.sendMessage({
+        courseProfessors: request,
+      });
+      return parseCourseProfessorsResponse(value) ?? unavailableCourseProfessors();
+    } catch {
+      return unavailableCourseProfessors();
+    }
   };
 }
