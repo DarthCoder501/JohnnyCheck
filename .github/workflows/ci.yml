@@ -28,6 +28,8 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      - name: Build local development copy
+        run: node scripts/local-extension.mjs
       - run: npm run package
       - run: npx playwright install --with-deps chromium
       - name: Check popup, ratings and both dropdown layouts

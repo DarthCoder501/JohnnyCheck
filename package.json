@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Unofficial Chrome extension that shows Rate My Professors scores on St. John's Banner 9 class search results.",
   "scripts": {
-    "dev:extension": "node --watch-path=extension --watch-path=shared/src --watch-path=scripts/local-extension.mjs scripts/local-extension.mjs",
+    "dev:extension": "node --watch-path=extension --watch-path=shared/src scripts/local-extension.mjs",
     "test": "vitest run",
     "typecheck": "npm run typecheck:shared && npm run typecheck:worker && npm run typecheck:extension",
     "typecheck:shared": "tsc -p shared/tsconfig.json",
