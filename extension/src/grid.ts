@@ -236,14 +236,16 @@ function collectGrid(root: ParentNode, cacheVersion: number): CollectedGrid {
             keyed,
           ),
         );
+        const titleCell = columnCellAny(
+          row,
+          headers,
+          ["courseTitle"],
+          ["title", "course title"],
+          keyed,
+        );
+        // Registration appends the course code and CRN after the title link.
         const rawCourseTitle = columnText(
-          columnCellAny(
-            row,
-            headers,
-            ["courseTitle"],
-            ["title", "course title"],
-            keyed,
-          ),
+          titleCell?.querySelector(".section-details-link") ?? titleCell,
         );
         const parts = resolveCourseParts(subject, rawCourseNumber);
         if (parts !== null) {
