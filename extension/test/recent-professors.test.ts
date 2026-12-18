@@ -108,7 +108,7 @@ describe("recent professors dropdown on Browse and Register pages", () => {
     const win = mount(
       browseHtml(`
         <tr role="row">
-          <td data-property="courseTitle"><a class="section-details-link" href="#">SOFTWARE APPLICATION</a></td>
+          <td data-property="courseTitle"><a class="section-details-link" href="#">SOFTWARE APPLICATION</a><br><span>CUS 1102 - 11816</span></td>
           <td data-property="subjectDescription">COMPUTER SCIENCE - CCPS</td>
           <td data-property="courseNumber">1102</td>
           <td data-property="instructor"></td>

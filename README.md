@@ -35,13 +35,33 @@ npm run typecheck
 
 `npm test` does not call the production Worker or Rate My Professors. `npm run test:e2e` builds the extension and runs Playwright.
 
-## Load the extension
+## Local development
 
 ```bash
-npm run build:extension
+npm run dev:extension
 ```
 
-Then follow [docs/unpacked-install.md](docs/unpacked-install.md). Load the `extension/` folder. `manifest.json` has to be inside the folder you select.
+On macOS with Node 24, leave the watcher running. Enable Developer mode at
+`chrome://extensions`, choose **Load unpacked**, and select `local-extension/`
+once. Disable other copies while testing. The copy labeled **(Local)** rebuilds
+and reloads when extension or shared files change. Refresh an open Banner page
+when ready to pick up the new content script. The watcher never refreshes
+registration forms for you.
+
+## Chrome Web Store releases
+
+CI runs type checks, unit tests and Chromium UI tests on pushes and pull
+requests. Download the ZIP and dropdown screenshots from the Actions run.
+For live Banner and Worker smoke tests, run `npm run test:e2e` locally.
+
+To release, increase `version` in `extension/manifest.json`, merge to `main`,
+then tag that commit with the matching version (for example `v0.1.3`) and
+push the tag. CI submits the tested ZIP to the existing listing for publication
+after Google review. Ordinary branch pushes only build and test.
+
+The publish job uses GitHub OIDC and Google Workload Identity Federation.
+Repository variables are `CWS_PROVIDER` (full provider resource name),
+`CWS_SERVICE_ACCOUNT` (email linked to the publisher), and `CWS_PUBLISHER_ID`.
 
 ## Worker
 

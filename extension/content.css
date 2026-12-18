@@ -149,6 +149,27 @@ td.rspr-open {
   height: auto;
   max-height: none;
 }
+/* Banner narrows the instructor column when the schedule panel is open. */
+td span.rspr-chip .rspr-row {
+  flex-wrap: wrap !important;
+  row-gap: 0;
+}
+td span.rspr-chip .rspr-plain,
+td span.rspr-chip .rspr-note,
+td span.rspr-chip a.rspr-score .rspr-meta,
+td button.rspr-recent-btn .rspr-recent-label {
+  white-space: normal !important;
+}
+td span.rspr-recent-chip .rspr-row {
+  flex-wrap: nowrap !important;
+  gap: 2px;
+}
+td button.rspr-recent-btn {
+  min-width: 0;
+  padding-inline: 0;
+  gap: 2px;
+  text-align: left;
+}
 span.rspr-chip.rspr-recent-chip {
   display: flex !important;
   flex-direction: column !important;
