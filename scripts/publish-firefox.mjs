@@ -1,8 +1,9 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { setTimeout as delay } from "node:timers/promises";
-import { FIREFOX_ADDON_ID } from "../extension/build.mjs";
 
+export const FIREFOX_ADDON_ID =
+  "red-storm-prof-ratings@johnnycheck.workers.dev";
 export const AMO_API_BASE = "https://addons.mozilla.org/api/v5";
 export const APPROVAL_NOTES =
   "Built with Node 24. Run `npm ci && npm run package` in this source archive to reproduce release/red-storm-prof-ratings-firefox.zip.";
