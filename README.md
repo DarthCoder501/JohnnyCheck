@@ -1,12 +1,12 @@
 # Red Storm Professor Ratings
 
-Unofficial Chrome extension. It is not affiliated with St. John's University, Rate My Professors, or Ellucian.
+Unofficial Chrome and Firefox extension. It is not affiliated with St. John's University, Rate My Professors, or Ellucian.
 
 On the Banner 9 class-results grid, the extension reads the instructor, campus, and subject already on the row. It asks a Cloudflare Worker for a Rate My Professors score and draws that score under the name. The extension does not call St. John's servers, and it does not read session cookies or student records.
 
 ```mermaid
 flowchart LR
-  page[Class search page] --> ext[Chrome extension]
+  page[Class search page] --> ext[Chrome / Firefox extension]
   ext --> worker[Cloudflare Worker]
   worker --> rmp[Rate My Professors]
 ```
@@ -19,12 +19,12 @@ Start with [ARCHITECTURE.md](ARCHITECTURE.md). The first section is one diagram.
 
 | Path | What lives there |
 | --- | --- |
-| `extension/` | Content script, service worker, popup, and styles. This is what runs in Chrome. |
+| `extension/` | Content script, background script / service worker, popup, and styles. Runs in Chrome and Firefox. |
 | `worker/` | Cloudflare Worker. Routes, colo cache, KV, rate limit, Rate My Professors search, privacy page. |
 | `shared/` | Types and rules both sides import. Names, campus, cache keys, batch size, ranking. |
 | `docs/` | Agent reference. Product rules, Banner DOM notes, unpacked install steps. |
 | `extension/test/`, `worker/test/`, `shared/test/` | Vitest. |
-| `e2e/` | Playwright. Separate from `npm test`. |
+| `e2e/` | Playwright (Chromium and Firefox). Separate from `npm test`. |
 
 ## Checks
 
@@ -33,7 +33,7 @@ npm test
 npm run typecheck
 ```
 
-`npm test` does not call the production Worker or Rate My Professors. `npm run test:e2e` builds the extension and runs Playwright.
+`npm test` does not call the production Worker or Rate My Professors. `npm run test:e2e` builds the extension and runs Playwright across both Chromium and Firefox.
 
 ## Local development
 
@@ -41,27 +41,32 @@ npm run typecheck
 npm run dev:extension
 ```
 
-On macOS with Node 24, leave the watcher running. Enable Developer mode at
-`chrome://extensions`, choose **Load unpacked**, and select `local-extension/`
-once. Disable other copies while testing. The copy labeled **(Local)** rebuilds
-and reloads when extension or shared files change. Refresh an open Banner page
-when ready to pick up the new content script. The watcher never refreshes
-registration forms for you.
+On macOS with Node 24, leave the watcher running. It builds and auto-reloads both local development copies whenever `extension/` or `shared/src/` changes:
 
-## Chrome Web Store releases
+- **Chrome:** Enable Developer mode at `chrome://extensions`, choose **Load unpacked**, and select `local-extension/`.
+- **Firefox:** Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and select `local-extension-firefox/manifest.json`.
 
-CI runs type checks, unit tests and Chromium UI tests on pushes and pull
-requests. Download the ZIP and dropdown screenshots from the Actions run.
-For live Banner and Worker smoke tests, run `npm run test:e2e` locally.
+Disable other copies while testing. Refresh an open Banner page when ready to pick up the new content script. The watcher never refreshes registration forms for you.
 
-To release, increase `version` in `extension/manifest.json`, merge to `main`,
-then tag that commit with the matching version (for example `v0.1.3`) and
-push the tag. CI submits the tested ZIP to the existing listing for publication
-after Google review. Ordinary branch pushes only build and test.
+## Chrome Web Store and Firefox Add-ons releases
 
-The publish job uses GitHub OIDC and Google Workload Identity Federation.
-Repository variables are `CWS_PROVIDER` (full provider resource name),
-`CWS_SERVICE_ACCOUNT` (email linked to the publisher), and `CWS_PUBLISHER_ID`.
+CI runs type checks, unit tests, and Chromium + Firefox UI tests on pushes and pull requests. Download the Chrome ZIP, Firefox ZIP, Firefox source archive, and browser screenshots from the Actions run. For live Banner and Worker smoke tests, run `npm run test:e2e` locally.
+
+`npm run package` builds three release archives in `release/`:
+- `red-storm-prof-ratings.zip` (Chrome Web Store)
+- `red-storm-prof-ratings-firefox.zip` (Firefox Add-ons / AMO)
+- `red-storm-prof-ratings-source.zip` (clean source archive uploaded to AMO for reviewer verification)
+
+To release to **both** stores automatically, increase `version` in `extension/manifest.json`, merge to `main`, then tag that commit with the matching version (for example `v0.1.4`) and push the tag. CI validates the tag and runs two parallel publish jobs:
+
+1. **Chrome Web Store (`publish-chrome`)** uses GitHub OIDC and Google Workload Identity Federation.
+   - Repository variables: `CWS_PROVIDER` (full provider resource name), `CWS_SERVICE_ACCOUNT` (email linked to the publisher), and `CWS_PUBLISHER_ID`.
+2. **Firefox Add-ons / AMO (`publish-firefox`)** uses Mozilla's Add-ons v5 API with HS256 JWT auth (`scripts/publish-firefox.mjs`).
+   - One-time setup: upload the initial `release/red-storm-prof-ratings-firefox.zip` and `release/red-storm-prof-ratings-source.zip` once on [addons.mozilla.org Developer Hub](https://addons.mozilla.org/developers/addon/submit/distribution) to create the listing for `red-storm-prof-ratings@johnnycheck.workers.dev`, then generate API keys at [AMO API Credentials](https://addons.mozilla.org/developers/addon/api/key/).
+   - Repository secrets: `AMO_JWT_ISSUER` (JWT issuer) and `AMO_JWT_SECRET` (JWT secret).
+   - Optional repository variable: `AMO_ADDON_ID` (defaults to `red-storm-prof-ratings@johnnycheck.workers.dev`).
+
+Ordinary branch pushes only build and test.
 
 ## Worker
 

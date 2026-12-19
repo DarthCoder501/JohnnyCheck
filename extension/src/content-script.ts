@@ -3,6 +3,7 @@ import {
   STORAGE_AREAS,
   STORAGE_KEYS,
 } from "../../shared/src/contract";
+import { extensionApi } from "./browser-api";
 import {
   observeGrid,
   type RatingsQueryMessage,
@@ -262,9 +263,10 @@ export function runContentScript(
 }
 
 function pageSync(): SyncListen | undefined {
-  if (typeof chrome === "undefined" || chrome.storage === undefined)
+  const storage = extensionApi()?.storage;
+  if (storage?.sync === undefined || storage.onChanged === undefined)
     return undefined;
-  const { sync, onChanged } = chrome.storage;
+  const { sync, onChanged } = storage;
   return {
     get: (key) => sync.get(key),
     onChanged: {

@@ -28,11 +28,11 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - name: Build local development copy
+      - name: Build local development copies (Chrome and Firefox)
         run: node scripts/local-extension.mjs
       - run: npm run package
-      - run: npx playwright install --with-deps chromium
-      - name: Check popup, ratings and both dropdown layouts
+      - run: npx playwright install --with-deps chromium firefox
+      - name: Check popup, ratings and both dropdown layouts in Chromium and Firefox
         run: npx playwright test chip.laws popup.laws recent-professors.laws
         env:
           RSPR_SCREENSHOT_DIR: artifacts/extension
@@ -49,8 +49,15 @@ jobs:
           name: chrome-extension
           path: release/red-storm-prof-ratings.zip
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firefox-extension
+          path: |
+            release/red-storm-prof-ratings-firefox.zip
+            release/red-storm-prof-ratings-source.zip
+          if-no-files-found: error
 
-  publish:
+  publish-chrome:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: check
     runs-on: ubuntu-latest
@@ -75,8 +82,34 @@ jobs:
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/chromewebstore
           create_credentials_file: false
-      - name: Submit the tested ZIP for automatic publication after review
+      - name: Submit the tested Chrome ZIP for automatic publication after review
         env:
           CWS_TOKEN: ${{ steps.google.outputs.access_token }}
           CWS_PUBLISHER_ID: ${{ vars.CWS_PUBLISHER_ID }}
         run: node scripts/publish-extension.mjs
+
+  publish-firefox:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: firefox-amo
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: firefox-extension
+          path: release
+      - name: Submit the tested Firefox ZIP and source archive to Mozilla Add-ons
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          AMO_ADDON_ID: ${{ vars.AMO_ADDON_ID }}
+        run: node scripts/publish-firefox.mjs

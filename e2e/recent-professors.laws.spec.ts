@@ -11,10 +11,11 @@ import type {
 const root = process.cwd();
 const SCREENSHOT_DIR = process.env.RSPR_SCREENSHOT_DIR ?? "";
 
-function saveShot(name: string): string | null {
+function saveShot(projectName: string, name: string): string | null {
   if (!SCREENSHOT_DIR) return null;
-  mkdirSync(SCREENSHOT_DIR, { recursive: true });
-  return path.join(SCREENSHOT_DIR, `${name}.png`);
+  const dir = path.join(SCREENSHOT_DIR, projectName);
+  mkdirSync(dir, { recursive: true });
+  return path.join(dir, `${name}.png`);
 }
 
 function rated(
@@ -64,7 +65,7 @@ const BANNER_STYLES = `
 
 test("Browse Classes unassigned rows: dropdown UX, portal unclipping, score bands, loading, empty, error, and keyboard flow", async ({
   page,
-}) => {
+}, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.setContent(`<!DOCTYPE html><html><head><style>${BANNER_STYLES}</style></head><body>
     <div class="banner-top">St. John's University — Browse Classes (Spring 2027)</div>
@@ -270,7 +271,7 @@ test("Browse Classes unassigned rows: dropdown UX, portal unclipping, score band
   }
 
   // Screenshot 0: Browse Classes triggers before opening (empty + TBA rows)
-  const shot0 = saveShot("00-browse-triggers");
+  const shot0 = saveShot(testInfo.project.name, "00-browse-triggers");
   if (shot0) await page.screenshot({ path: shot0 });
 
   // Click CUS 1102 trigger -> verify title, unclipped portal box, score bands, links
@@ -310,7 +311,7 @@ test("Browse Classes unassigned rows: dropdown UX, portal unclipping, score band
   );
 
   // Screenshot 1: Browse Classes with open dropdown
-  const shot1 = saveShot("01-browse-dropdown-open");
+  const shot1 = saveShot(testInfo.project.name, "01-browse-dropdown-open");
   if (shot1) await page.screenshot({ path: shot1 });
 
   // Close panel via Escape before clicking rows beneath it
@@ -321,7 +322,7 @@ test("Browse Classes unassigned rows: dropdown UX, portal unclipping, score band
   await page.locator("#row-tba button.rspr-recent-btn").click();
   await expect(panel.locator(".rspr-recent-loading")).toBeVisible();
   await expect(panel.locator(".rspr-recent-title")).toContainText("1000");
-  const shot2 = saveShot("02-browse-loading-skeleton");
+  const shot2 = saveShot(testInfo.project.name, "02-browse-loading-skeleton");
   if (shot2) await page.screenshot({ path: shot2 });
   await page.evaluate(() => {
     (window as unknown as { __resolveSlow?: () => void }).__resolveSlow?.();
@@ -334,7 +335,7 @@ test("Browse Classes unassigned rows: dropdown UX, portal unclipping, score band
   // Screenshot 3: Empty state
   await page.locator("#row-empty-course button.rspr-recent-btn").click();
   await expect(panel).toContainText("No recent professors found");
-  const shot3 = saveShot("03-browse-empty-state");
+  const shot3 = saveShot(testInfo.project.name, "03-browse-empty-state");
   if (shot3) await page.screenshot({ path: shot3 });
 
   // Close by clicking outside, then open error state
@@ -345,7 +346,7 @@ test("Browse Classes unassigned rows: dropdown UX, portal unclipping, score band
   await page.locator("#row-error-course button.rspr-recent-btn").click();
   await expect(panel).toContainText("Couldn't load recent professors");
   await expect(panel.locator("button.rspr-recent-retry")).toBeVisible();
-  const shot4 = saveShot("04-browse-error-state");
+  const shot4 = saveShot(testInfo.project.name, "04-browse-error-state");
   if (shot4) await page.screenshot({ path: shot4 });
 
   // Escape closes and returns focus to trigger
@@ -360,13 +361,13 @@ test("Browse Classes unassigned rows: dropdown UX, portal unclipping, score band
   const narrowBox = await panel.boundingBox();
   expect((narrowBox?.x ?? 0)).toBeGreaterThanOrEqual(12);
   expect((narrowBox?.x ?? 0) + (narrowBox?.width ?? 0)).toBeLessThanOrEqual(756);
-  const shot5 = saveShot("05-narrow-viewport-768");
+  const shot5 = saveShot(testInfo.project.name, "05-narrow-viewport-768");
   if (shot5) await page.screenshot({ path: shot5 });
 });
 
 test("Register for Classes plain-text table: dropdown works, summary stays untouched, and flips upward near bottom", async ({
   page,
-}) => {
+}, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   const fillerRows = Array.from({ length: 10 }, (_, idx) => `
     <tr>
@@ -477,6 +478,6 @@ test("Register for Classes plain-text table: dropdown works, summary stays untou
   expect((panelBox?.y ?? 0)).toBeGreaterThanOrEqual(8);
   expect((panelBox?.y ?? 0) + (panelBox?.height ?? 0)).toBeLessThanOrEqual(720);
 
-  const shot6 = saveShot("06-register-flipped-upward");
+  const shot6 = saveShot(testInfo.project.name, "06-register-flipped-upward");
   if (shot6) await page.screenshot({ path: shot6 });
 });

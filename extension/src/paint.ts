@@ -12,6 +12,7 @@ import {
   type RatingsResponse,
 } from "../../shared/src/contract";
 import { type ChipPaint } from "./chip";
+import { extensionApi } from "./browser-api";
 
 export interface LocalRatings {
   get(keys: readonly string[]): Promise<{ [key: string]: unknown }>;
@@ -106,39 +107,32 @@ export function paintReply(
 }
 
 export function pageLocal(): LocalRatings | undefined {
-  if (typeof chrome === "undefined" || chrome.storage?.local === undefined)
-    return undefined;
-  const area = chrome.storage.local;
+  const area = extensionApi()?.storage?.local;
+  if (area === undefined) return undefined;
   return {
     get: (keys) => area.get([...keys]),
     set: (items) => area.set(items),
   };
 }
 
-/** Asks the service worker to check `/v1/version` without waiting on the paint. */
+/** Asks the background script to check `/v1/version` without waiting on the paint. */
 export function pageWake(): (() => void) | undefined {
-  if (
-    typeof chrome === "undefined" ||
-    chrome.runtime?.sendMessage === undefined
-  )
-    return undefined;
+  const runtime = extensionApi()?.runtime;
+  if (runtime?.sendMessage === undefined) return undefined;
   return () => {
     // A reload leaves this page's content script alive; the promise rejects.
-    void chrome.runtime.sendMessage({ checkVersion: true }).catch(() => undefined);
+    void runtime.sendMessage({ checkVersion: true }).catch(() => undefined);
   };
 }
 
-/** Content script to service worker. The listener's return value is the ratings body. */
+/** Content script to background script. The listener's return value is the ratings body. */
 export function pageDeliver(
   onReply: (reply: RatingsResponse) => void,
 ): (message: { items: RatingRequestItem[] }) => void {
   return (message) => {
-    if (
-      typeof chrome === "undefined" ||
-      chrome.runtime?.sendMessage === undefined
-    )
-      return;
-    void chrome.runtime.sendMessage(message).then(
+    const runtime = extensionApi()?.runtime;
+    if (runtime?.sendMessage === undefined) return;
+    void runtime.sendMessage(message).then(
       (value: unknown) => {
         const parsed = parseRatingsResponse(value);
         if (parsed !== null) onReply(parsed);
@@ -152,14 +146,11 @@ export function pageDeliver(
 export function pageDeliverRatings():
   | ((message: { items: RatingRequestItem[] }) => Promise<RatingsResponse | null>)
   | undefined {
-  if (
-    typeof chrome === "undefined" ||
-    chrome.runtime?.sendMessage === undefined
-  )
-    return undefined;
+  const runtime = extensionApi()?.runtime;
+  if (runtime?.sendMessage === undefined) return undefined;
   return async (message) => {
     try {
-      const value: unknown = await chrome.runtime.sendMessage(message);
+      const value: unknown = await runtime.sendMessage(message);
       return parseRatingsResponse(value);
     } catch {
       return null;
@@ -167,18 +158,15 @@ export function pageDeliverRatings():
   };
 }
 
-/** Content script to service worker for recent professors of an unassigned course. */
+/** Content script to background script for recent professors of an unassigned course. */
 export function pageDeliverCourse():
   | ((request: CourseProfessorsRequest) => Promise<CourseProfessorsResponse>)
   | undefined {
-  if (
-    typeof chrome === "undefined" ||
-    chrome.runtime?.sendMessage === undefined
-  )
-    return undefined;
+  const runtime = extensionApi()?.runtime;
+  if (runtime?.sendMessage === undefined) return undefined;
   return async (request) => {
     try {
-      const value: unknown = await chrome.runtime.sendMessage({
+      const value: unknown = await runtime.sendMessage({
         courseProfessors: request,
       });
       return parseCourseProfessorsResponse(value) ?? unavailableCourseProfessors();

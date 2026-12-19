@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Unofficial Chrome extension that shows Rate My Professors scores on St. John's Banner 9 class search results.",
+  "description": "Unofficial Chrome and Firefox extension that shows Rate My Professors scores on St. John's Banner 9 class search results.",
   "scripts": {
     "dev:extension": "node --watch-path=extension --watch-path=shared/src scripts/local-extension.mjs",
     "test": "vitest run",

@@ -1,8 +1,17 @@
+import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { RatedResult } from "../shared/src/contract";
 
 const root = process.cwd();
+const SCREENSHOT_DIR = process.env.RSPR_SCREENSHOT_DIR ?? "";
+
+function saveShot(projectName: string, name: string): string | null {
+  if (!SCREENSHOT_DIR) return null;
+  const dir = path.join(SCREENSHOT_DIR, projectName);
+  mkdirSync(dir, { recursive: true });
+  return path.join(dir, `${name}.png`);
+}
 
 function rated(match: RatedResult["match"], numRatings = 28): RatedResult {
   return {
@@ -42,7 +51,7 @@ function cell(id: string, inner: string): string {
 
 const captured = `<a class="email instructor-contact-link" href="mailto:redacted">Geoffrey Norman Dick</a> (Primary)<br>`;
 
-test("chip states, hit size, and keyboard behavior", async ({ page }) => {
+test("chip states, hit size, and keyboard behavior", async ({ page }, testInfo) => {
   await page.setContent(`<!DOCTYPE html><html><body><table><tbody>
     ${cell("loading", captured)}
     ${cell("rated", captured)}
@@ -146,6 +155,9 @@ test("chip states, hit size, and keyboard behavior", async ({ page }) => {
     return { clicks, canceled: enter.defaultPrevented };
   });
   expect(bubbled).toEqual({ clicks: 0, canceled: false });
+
+  const shot = saveShot(testInfo.project.name, "07-chip-states");
+  if (shot) await page.screenshot({ path: shot, fullPage: true });
 
   const popupPromise = page.waitForEvent("popup");
   await page.locator("#rated .rspr-score").focus();

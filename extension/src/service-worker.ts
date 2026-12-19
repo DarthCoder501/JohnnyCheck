@@ -17,6 +17,7 @@ import {
   type RatingsResponse,
 } from "../../shared/src/contract";
 import { isCacheKey } from "../../shared/src/keys";
+import { extensionApi } from "./browser-api";
 
 const ORIGIN = "https://red-storm-prof-ratings.johnnycheck.workers.dev";
 export const RATINGS_ENDPOINT = `${ORIGIN}${API_PATHS.ratings}`;
@@ -401,17 +402,19 @@ function courseRequestFrom(message: unknown): CourseProfessorsRequest | null {
 }
 
 function listen(): void {
-  const local = chrome.storage?.local;
-  const session = chrome.storage?.session;
+  const api = extensionApi();
+  const local = api?.storage?.local;
+  const session = api?.storage?.session;
   if (
-    chrome.runtime?.onMessage === undefined ||
+    api?.runtime?.onMessage === undefined ||
     local === undefined ||
     session === undefined
   )
     return;
-  // Chrome drops this worker after 30 idle seconds, so the 429 minute lives in session storage.
+  // Chrome drops this worker (and Firefox drops the event page) after ~30 idle seconds,
+  // so the 429 minute lives in session storage.
   // shortcut: a fetch that takes longer than 30s is killed with the worker, upgrade if a cold batch exceeds that
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (isVersionCheck(message)) {
       void checkVersion(
         storedArea(local),
@@ -443,4 +446,4 @@ function listen(): void {
   });
 }
 
-if (typeof chrome !== "undefined") listen();
+if (extensionApi() !== undefined) listen();

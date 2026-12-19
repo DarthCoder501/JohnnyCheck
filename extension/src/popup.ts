@@ -1,4 +1,5 @@
 import { ENABLED_DEFAULT, STORAGE_KEYS } from "../../shared/src/contract";
+import { extensionApi } from "./browser-api";
 
 export interface SyncArea {
   get(key: string): Promise<{ [key: string]: unknown }>;
@@ -25,10 +26,7 @@ export function bindPopup(doc: Document, area: SyncArea): Promise<void> {
 }
 
 const page = globalThis.document;
-if (
-  page !== undefined &&
-  typeof chrome !== "undefined" &&
-  chrome.storage?.sync !== undefined
-) {
-  void bindPopup(page, chrome.storage.sync);
+const api = extensionApi();
+if (page !== undefined && api?.storage?.sync !== undefined) {
+  void bindPopup(page, api.storage.sync);
 }
