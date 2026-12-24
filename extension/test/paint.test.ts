@@ -11,7 +11,7 @@ import { localCacheKey } from "../../shared/src/keys";
 import { parseInstructor } from "../../shared/src/names";
 import { runContentScript } from "../src/content-script";
 import { type RatingsQueryMessage } from "../src/grid";
-import { pageWake, type LocalRatings } from "../src/paint";
+import { pageDeliver, pageWake, type LocalRatings } from "../src/paint";
 
 function rated(): RatedResult {
   return {
@@ -204,6 +204,105 @@ describe("extension paint", () => {
     session.applyReply({ cacheVersion: 1, results: { [history]: rated() } });
     expect(cell.textContent).not.toContain("4.5");
     expect(window.document.body.textContent).not.toContain("4.5");
+  });
+
+  it("reads only changed rows and preserves outstanding replies for other rows", async () => {
+    const window = mount("John Smith", "HISTORY");
+    const body = window.document.querySelector("tbody")!;
+    const second = body.querySelector("tr")!.cloneNode(true);
+    second.querySelector("td")!.innerHTML = instructorHtml("Ann Jones");
+    body.appendChild(second);
+    const local = memoryLocal();
+    const reads = vi.spyOn(local, "get");
+    const messages: RatingsQueryMessage[] = [];
+    const session = await shown(window, local, (message) =>
+      messages.push(message),
+    );
+    const cells = body.querySelectorAll("td[data-property=instructor]");
+    reads.mockClear();
+    body.querySelector("tr")!.setAttribute("aria-selected", "true");
+    await window.happyDOM.waitUntilComplete();
+    expect(reads).not.toHaveBeenCalled();
+    cells[1]!.innerHTML = instructorHtml("Ann Brown");
+    await window.happyDOM.waitUntilComplete();
+    expect(reads.mock.calls).toEqual([[[keyFor("Ann Brown", "HISTORY")]]]);
+    expect(messages).toHaveLength(2);
+    session.applyReply({
+      cacheVersion: 1,
+      results: {
+        [keyFor("John Smith", "HISTORY")]: rated(),
+        [keyFor("Ann Jones", "HISTORY")]: notListedResult(),
+      },
+    });
+    expect(cells[0]!.textContent).toContain("4.5");
+    expect(cells[1]!.textContent).not.toContain("Not Listed");
+  });
+
+  it("reuses a local hit across table replacements only until its original expiry", async () => {
+    const key = keyFor("John Smith", "HISTORY");
+    const expiresAt = Date.now() + 60_000;
+    const local = memoryLocal({ [key]: { result: rated(), expiresAt } });
+    const reads = vi.spyOn(local, "get");
+    const window = mount("John Smith", "HISTORY");
+    const deliver = vi.fn();
+    await shown(window, local, deliver);
+    const parent = window.document.getElementById("searchResultsParent")!;
+    reads.mockClear();
+    parent.innerHTML = grid("John Smith", "HISTORY");
+    await window.happyDOM.waitUntilComplete();
+    expect(chip(window).textContent).toContain("4.5");
+    expect(reads).not.toHaveBeenCalled();
+    const clock = vi.spyOn(Date, "now").mockReturnValue(expiresAt);
+    try {
+      parent.innerHTML = grid("John Smith", "HISTORY");
+      await window.happyDOM.waitUntilComplete();
+      expect(reads).toHaveBeenCalledWith([key]);
+      expect(deliver).toHaveBeenCalledTimes(1);
+      expect(chip(window).textContent).toBe("");
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("shares a queued lookup across rescans and releases it after completion", async () => {
+    const sendMessage = vi.fn(async () => ({ cacheVersion: 1, results: {} }));
+    vi.stubGlobal("browser", { runtime: { sendMessage } });
+    try {
+      const send = pageDeliver(() => undefined);
+      const items = Array.from({ length: 5 }, (_, i) => ({
+        key: String(i),
+        name: "John Smith",
+        campus: null,
+        subject: null,
+      }));
+      send({ items });
+      send({ items });
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(sendMessage).toHaveBeenCalledTimes(5);
+      send({ items: items.slice(0, 1) });
+      expect(sendMessage).toHaveBeenCalledTimes(6);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("routes a reply arriving during a replacement read without requesting it twice", async () => {
+    const window = mount("John Smith", "HISTORY");
+    const local = memoryLocal();
+    const deliver = vi.fn();
+    const session = await shown(window, local, deliver);
+    const key = keyFor("John Smith", "HISTORY");
+    local.get = async () => {
+      session.applyReply({ cacheVersion: 1, results: { [key]: rated() } });
+      return {};
+    };
+    window.document.getElementById("searchResultsParent")!.innerHTML = grid(
+      "John Smith",
+      "HISTORY",
+    );
+    await window.happyDOM.waitUntilComplete();
+    expect(chip(window).textContent).toContain("4.5");
+    expect(deliver).toHaveBeenCalledTimes(1);
   });
 
   it("keeps not_listed for 24 hours and does not store unavailable", async () => {

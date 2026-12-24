@@ -73,7 +73,9 @@ function columnCellAny(
 ): Element | null {
   if (keyed) {
     for (const property of properties) {
-      const found = row.querySelector(`:scope > td[data-property="${property}"]`);
+      const found = row.querySelector(
+        `:scope > td[data-property="${property}"]`,
+      );
       if (found !== null) return found;
     }
     return null;
@@ -129,13 +131,9 @@ interface CollectedGrid {
 }
 
 function dataRows(table: Element): Element[] {
-  const marked = [
-    ...table.querySelectorAll(':scope > tbody > tr[role="row"]'),
-  ];
+  const marked = [...table.querySelectorAll(':scope > tbody > tr[role="row"]')];
   if (marked.length > 0) return marked;
-  return [...table.querySelectorAll(":scope > tbody > tr")].filter(
-    (row) => row.querySelector(":scope > td") !== null,
-  );
+  return [...table.querySelectorAll(":scope > tbody > tr")];
 }
 
 function instructorNames(cell: HTMLElement): string[] {
@@ -160,9 +158,13 @@ function isGrid(root: ParentNode): root is Element {
   );
 }
 
-function collectGrid(root: ParentNode, cacheVersion: number): CollectedGrid {
-  const slots: Paintable[] = [];
-  const unassigned: UnassignedSlot[] = [];
+interface Layout {
+  headers: Element[];
+  keyed: boolean;
+}
+
+function indexRows(root: ParentNode): Map<Element, Layout> {
+  const index = new Map<Element, Layout>();
   for (const table of resultTables(root)) {
     const headers = [...table.querySelectorAll(":scope > thead > tr > th")];
     const keyed = table.querySelector("[data-property]") !== null;
@@ -172,98 +174,112 @@ function collectGrid(root: ParentNode, cacheVersion: number): CollectedGrid {
         )
       : headers.some((header) => headerLabel(header) === "instructor");
     if (!instructorHeader) continue;
-    for (const row of dataRows(table)) {
-      const instructor = columnCell(
+    const layout = { headers, keyed };
+    for (const row of dataRows(table)) index.set(row, layout);
+  }
+  return index;
+}
+
+function collectGrid(
+  index: ReadonlyMap<Element, Layout>,
+  cacheVersion: number,
+  rows: Iterable<Element> = index.keys(),
+): CollectedGrid {
+  const slots: Paintable[] = [];
+  const unassigned: UnassignedSlot[] = [];
+  for (const row of rows) {
+    const layout = index.get(row);
+    if (!layout) continue;
+    const { headers, keyed } = layout;
+    const instructor = columnCell(
+      row,
+      headers,
+      "instructor",
+      "instructor",
+      keyed,
+    );
+    if (instructor === null) continue;
+    const cell = instructor as HTMLElement;
+    const names = instructorNames(cell);
+    const campus = columnText(
+      columnCell(row, headers, "campus", "campus", keyed),
+    );
+    const subjectCell =
+      columnCell(
         row,
         headers,
-        "instructor",
-        "instructor",
+        "subjectDescription",
+        "subject description",
+        keyed,
+      ) ??
+      (keyed ? null : columnCell(row, headers, "subject", "subject", false));
+    const subject = columnText(subjectCell);
+    let rowAdded = 0;
+    for (let index = 0; index < names.length; index += 1) {
+      const name = names[index];
+      const linked = canPaintInstructor(cell, index);
+      if (name === undefined || (!linked && !plainInstructorCell(cell)))
+        continue;
+      const parsed = parseInstructor(name);
+      if (parsed === null) continue;
+      rowAdded += 1;
+      // Remove any prior recent-professors trigger if Banner filled in a real instructor
+      cell.querySelector(":scope > .rspr-recent-chip")?.remove();
+      const key = localCacheKey(cacheVersion, campus, subject, parsed);
+      const item: RatingRequestItem = { key, name, campus, subject };
+      slots.push({
+        key,
+        item,
+        cell,
+        hasChip: () => instructorChip(cell, index) !== null,
+        show(paint: ChipPaint, refresh?: boolean) {
+          const paints: ChipPaint[] = [];
+          paints[index] = paint;
+          paintInstructorCell(cell, paints, refresh === true);
+        },
+      });
+    }
+    if (
+      rowAdded === 0 &&
+      (names.length === 0 || names.every((n) => isPlaceholder(n)))
+    ) {
+      const rawCourseNumber = columnText(
+        columnCellAny(
+          row,
+          headers,
+          ["courseNumber"],
+          ["course number", "course"],
+          keyed,
+        ),
+      );
+      const titleCell = columnCellAny(
+        row,
+        headers,
+        ["courseTitle"],
+        ["title", "course title"],
         keyed,
       );
-      if (instructor === null) continue;
-      const cell = instructor as HTMLElement;
-      const names = instructorNames(cell);
-      const campus = columnText(
-        columnCell(row, headers, "campus", "campus", keyed),
+      // Registration appends the course code and CRN after the title link.
+      const rawCourseTitle = columnText(
+        titleCell?.querySelector(".section-details-link") ?? titleCell,
       );
-      const subjectCell =
-        columnCell(
-          row,
-          headers,
-          "subjectDescription",
-          "subject description",
-          keyed,
-        ) ??
-        (keyed
-          ? null
-          : columnCell(row, headers, "subject", "subject", false));
-      const subject = columnText(subjectCell);
-      let rowAdded = 0;
-      for (let index = 0; index < names.length; index += 1) {
-        const name = names[index];
-        const linked = canPaintInstructor(cell, index);
-        if (name === undefined || (!linked && !plainInstructorCell(cell)))
-          continue;
-        const parsed = parseInstructor(name);
-        if (parsed === null) continue;
-        rowAdded += 1;
-        // Remove any prior recent-professors trigger if Banner filled in a real instructor
-        cell.querySelector(":scope > .rspr-recent-chip")?.remove();
-        const key = localCacheKey(cacheVersion, campus, subject, parsed);
-        const item: RatingRequestItem = { key, name, campus, subject };
-        slots.push({
-          key,
-          item,
+      const parts = resolveCourseParts(subject, rawCourseNumber);
+      if (parts !== null) {
+        unassigned.push({
           cell,
-          hasChip: () => instructorChip(cell, index) !== null,
-          show(paint: ChipPaint, refresh?: boolean) {
-            const paints: ChipPaint[] = [];
-            paints[index] = paint;
-            paintInstructorCell(cell, paints, refresh === true);
+          course: {
+            cacheKey: courseCacheKey(
+              cacheVersion,
+              parts.subject,
+              parts.courseNumber,
+            ),
+            subject: parts.subject,
+            courseNumber: parts.courseNumber,
+            courseTitle:
+              rawCourseTitle !== null ? cleanText(rawCourseTitle) : null,
+            campus,
           },
         });
-      }
-      if (
-        rowAdded === 0 &&
-        (names.length === 0 || names.every((n) => isPlaceholder(n)))
-      ) {
-        const rawCourseNumber = columnText(
-          columnCellAny(
-            row,
-            headers,
-            ["courseNumber"],
-            ["course number", "course"],
-            keyed,
-          ),
-        );
-        const titleCell = columnCellAny(
-          row,
-          headers,
-          ["courseTitle"],
-          ["title", "course title"],
-          keyed,
-        );
-        // Registration appends the course code and CRN after the title link.
-        const rawCourseTitle = columnText(
-          titleCell?.querySelector(".section-details-link") ?? titleCell,
-        );
-        const parts = resolveCourseParts(subject, rawCourseNumber);
-        if (parts !== null) {
-          unassigned.push({
-            cell,
-            course: {
-              cacheKey: courseCacheKey(
-                cacheVersion,
-                parts.subject,
-                parts.courseNumber,
-              ),
-              subject: parts.subject,
-              courseNumber: parts.courseNumber,
-              courseTitle: rawCourseTitle !== null ? cleanText(rawCourseTitle) : null,
-              campus,
-            },
-          });
-        }
       }
     }
   }
@@ -277,7 +293,7 @@ export function scanGrid(
 ): RatingsQueryMessage {
   const items: RatingRequestItem[] = [];
   const seen = new Set<string>();
-  for (const slot of collectGrid(root, cacheVersion).slots) {
+  for (const slot of collectGrid(indexRows(root), cacheVersion).slots) {
     slot.show("loading");
     if (seen.has(slot.key)) continue;
     seen.add(slot.key);
@@ -300,7 +316,23 @@ export function observeGrid(
   let frame: number | null = null;
   let stopped = false;
   let pass = 0;
-  let pending = new Map<string, Paintable[]>();
+  let reading = false;
+  let fullScan = true;
+  const dirty = new Set<Element>();
+  let index = new Map<Element, Layout>();
+  const memory = new Map<string, unknown>();
+  const pending = new Map<string, Paintable[]>();
+  const deferred: RatingsQueryReply[] = [];
+  const applyReply = (reply: RatingsQueryReply) => {
+    if (stopped || reply.cacheVersion !== cacheVersion) return;
+    // A reply can arrive while the replacement cells are waiting for storage.
+    if (reading) {
+      deferred.push(reply);
+      return;
+    }
+    paintReply(reply, cacheVersion, pending, local, Date.now(), memory);
+    for (const key of Object.keys(reply.results)) pending.delete(key);
+  };
   const recent: RecentController | null =
     parent.ownerDocument !== null
       ? createRecentController(
@@ -314,7 +346,24 @@ export function observeGrid(
     frame = null;
     if (stopped) return;
     const mine = ++pass;
-    const { slots, unassigned } = collectGrid(parent, cacheVersion);
+    // A superseded storage read never painted its rows. Include them again.
+    const changed = fullScan || reading ? undefined : new Set(dirty);
+    dirty.clear();
+    fullScan = false;
+    reading = true;
+    if (!changed) index = indexRows(parent);
+    const { slots, unassigned } = collectGrid(index, cacheVersion, changed);
+    if (!changed) pending.clear();
+    else {
+      for (const [key, waiting] of pending) {
+        const keep = waiting.filter(({ cell }) => {
+          const row = cell.closest("tr");
+          return row !== null && !changed.has(row);
+        });
+        if (keep.length) pending.set(key, keep);
+        else pending.delete(key);
+      }
+    }
     if (recent !== null) {
       for (const entry of unassigned) {
         recent.mountTrigger(entry.cell, entry.course);
@@ -324,17 +373,40 @@ export function observeGrid(
     void paintSlots(
       slots,
       local,
-      deliver,
+      deliver &&
+        (({ items }) => {
+          // An outstanding request may have completed during the storage read.
+          const needed = items.filter(
+            (item) =>
+              !deferred.some((reply) => Object.hasOwn(reply.results, item.key)),
+          );
+          if (needed.length) deliver({ items: needed });
+        }),
       () => stopped || mine !== pass,
       wake,
+      memory,
     ).then((next) => {
       if (stopped || mine !== pass) return;
-      pending = next;
+      reading = false;
+      for (const [key, waiting] of next) {
+        const existing = pending.get(key);
+        if (existing) existing.push(...waiting);
+        else pending.set(key, waiting);
+      }
+      for (const reply of deferred.splice(0)) applyReply(reply);
     });
   };
   const schedule = () => {
     if (stopped || frame !== null) return;
     frame = view.requestAnimationFrame(scan);
+  };
+  const invalidate = (target: Node) => {
+    const element =
+      target.nodeType === 1 ? (target as Element) : target.parentElement;
+    const row = element?.closest("tbody > tr");
+    if (row && index.has(row)) dirty.add(row);
+    else fullScan = true;
+    schedule();
   };
   // Our own inserts and replacements would otherwise trigger a full table
   // scan and another storage read for each partial reply. Keep removals visible.
@@ -346,23 +418,34 @@ export function observeGrid(
         record.type === "attributes" &&
         record.attributeName === "class" &&
         (record.target as Element).matches("td.rspr-cell, .rspr-chip")
-      ) continue;
+      )
+        continue;
       if (
         record.type !== "childList" ||
         ![...record.addedNodes, ...record.removedNodes].every(
-          node => node.nodeType === 1 && (node as Element).matches(".rspr-chip"),
+          (node) =>
+            node.nodeType === 1 && (node as Element).matches(".rspr-chip"),
         )
-      ) return schedule();
+      ) {
+        // Row eligibility and column mapping can change across the table.
+        if (
+          record.attributeName === "role" ||
+          record.attributeName === "data-property"
+        )
+          fullScan = true;
+        invalidate(record.target);
+        continue;
+      }
       // Some DOMs split a replacement into separate insert and remove records.
       if (record.addedNodes.length) inserted.add(record.target);
       if (record.removedNodes.length) removed.add(record.target);
     }
     for (const target of removed) {
-      if (!inserted.has(target)) return schedule();
+      if (!inserted.has(target)) invalidate(target);
     }
   });
   observer.observe(parent, {
-    attributes: true,
+    attributeFilter: ["class", "role", "data-property"],
     childList: true,
     characterData: true,
     subtree: true,
@@ -374,9 +457,6 @@ export function observeGrid(
       observer.disconnect();
       recent?.close();
     },
-    applyReply(reply) {
-      if (stopped) return;
-      paintReply(reply, cacheVersion, pending, local, Date.now());
-    },
+    applyReply,
   };
 }

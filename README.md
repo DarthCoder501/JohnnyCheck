@@ -35,6 +35,12 @@ npm run typecheck
 
 `npm test` does not call the production Worker or Rate My Professors. `npm run test:e2e` builds the extension and runs Playwright across both Chromium and Firefox.
 
+### Offline performance checks
+
+Run `node scripts/benchmark-grid.mjs 1f80c9b` to compare the working tree with the pre-optimization revision in Chromium and Firefox. It reports median milliseconds across five runs of 200 single-row replacements on a 100-row table with 24 recurring names. The fixture runs each scheduled frame immediately, counting DOM edits, mutation handling, and chip creation. It excludes display refresh waits and network latency. The key count measures browser storage reads after the initial paint.
+
+Run `node scripts/benchmark-ratings.mjs` separately for cold and KV-backed searches with simulated network delays. It checks requests and KV operations for 24 Queens instructors. Neither benchmark contacts the deployed Worker or measures live account usage.
+
 ## Local development
 
 ```bash
