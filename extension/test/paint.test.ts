@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Window } from "happy-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   TTL_SHORT_SECONDS,
   notListedResult,
@@ -147,6 +147,7 @@ describe("extension paint", () => {
 
   it("paints the diamond first on a miss, then the text, without a second height change", async () => {
     const local = memoryLocal();
+    const reads = vi.spyOn(local, "get");
     const messages: RatingsQueryMessage[] = [];
     const window = mount("John Smith", "HISTORY");
     const session = await shown(window, local, (message) =>
@@ -165,6 +166,9 @@ describe("extension paint", () => {
 
     session.applyReply({ cacheVersion: 1, results: { [key]: rated() } });
 
+    await window.happyDOM.waitUntilComplete();
+    // One version read and one ratings read. Neither insert triggers a rescan.
+    expect(reads).toHaveBeenCalledTimes(2);
     const filled = chip(window);
     expect(window.document.querySelectorAll(".rspr-chip")).toHaveLength(1);
     expect(filled.querySelector(".rspr-mark")).not.toBeNull();

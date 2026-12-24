@@ -18,6 +18,10 @@ import { loadSchoolTeachers, type FetchBudget } from "./rmp";
 
 export interface RatingsKv {
   get(key: string): Promise<string | null>;
+  getWithMetadata?(
+    keys: string[],
+    type: "text",
+  ): Promise<Map<string, { value: string | null }>>;
   put(
     key: string,
     value: string,
@@ -75,6 +79,10 @@ async function readFresh(
     console.warn(JSON.stringify({ event: "kv_read_failed" }));
     return null;
   }
+  return freshRating(raw, nowMs);
+}
+
+function freshRating(raw: string | null, nowMs: number): RatingResult | null {
   if (raw === null) {
     return null;
   }
@@ -125,8 +133,8 @@ async function searchSchools(
   const gathered: Teacher[] = [];
   let sawTruncation = false;
   let ranked: RatingResult = notListedResult();
-  for (const schoolId of campus.schools) {
-    const loaded = await loadSchoolTeachers({
+  const load = (schoolId: number) =>
+    loadSchoolTeachers({
       name,
       campus,
       subject: item.subject,
@@ -136,11 +144,28 @@ async function searchSchools(
       nowMs,
       budget,
     });
-    if (loaded === null) {
+  // A broad lookup always needs all four listings. Known campuses retain
+  // their exact-match early exit. Consume results in school order either way.
+  const broad = campus.known ? null : await Promise.all(campus.schools.map(load));
+  // Complete broad searches need a single ranking pass. Partial searches
+  // below retain the last usable match if a later listing was truncated.
+  if (broad && broad.every(result => result && !result.truncated)) {
+    for (const result of broad) {
+      if (result) gathered.push(...result.teachers);
+    }
+    return rankMatch(name, campus, item.subject, deduped(gathered));
+  }
+  for (const [index, schoolId] of campus.schools.entries()) {
+    const loaded = broad ? broad[index] : await load(schoolId);
+    if (!loaded) {
       if (!isHit(ranked)) {
         return unavailableResult();
       }
       return campus.known ? ranked : asPossible(ranked);
+    }
+    if (!loaded.teachers.length) {
+      sawTruncation ||= loaded.truncated;
+      continue;
     }
     gathered.push(...loaded.teachers);
     const previous: RatingResult = ranked;
@@ -165,12 +190,12 @@ async function searchSchools(
 }
 
 export async function handleRatings(
-  request: Request,
+  raw: string,
   env: Env,
-): Promise<Response> {
+): Promise<Response | RatingsResponse> {
   let body: unknown;
   try {
-    body = await request.json();
+    body = JSON.parse(raw);
   } catch {
     console.warn(JSON.stringify({ event: "ratings_rejected", reason: "json" }));
     return Response.json({ error: "Body must be JSON." }, { status: 400 });
@@ -196,9 +221,38 @@ export async function handleRatings(
     unavailable: 0,
   };
 
-  for (const item of parsed.request.items) {
-    const saved = await rememberRating(item, env, budget, nowMs, written);
-    if (saved === null) {
+  // Validation caps the batch at six. Share the upstream budget and resolve
+  // aliases once, then publish in request order even when reads finish out of order.
+  const rows = parsed.request.items.map((item) => prepare(item, env.cacheVersion));
+  const unique = new Map<string, Prepared>();
+  for (const row of rows) {
+    if (row && !unique.has(row.key)) unique.set(row.key, row);
+  }
+  const kv = env.RATINGS;
+  // A bulk read still costs one KV read per key, but only one binding call.
+  let values: Map<string, { value: string | null }> | undefined;
+  if (unique.size > 1 && kv.getWithMetadata) {
+    try {
+      values = await kv.getWithMetadata([...unique.keys()], "text");
+    } catch {
+      console.warn(JSON.stringify({ event: "kv_read_failed" }));
+      values = new Map();
+    }
+  }
+  const answers = new Map<string, SavedRating>();
+  await Promise.all(
+    [...unique.values()].map(async (row) => {
+      const cached = values
+        ? freshRating(values.get(row.key)?.value ?? null, nowMs)
+        : await readFresh(kv, row.key, nowMs);
+      const answer = await resolveRating(row, cached, env, budget, nowMs, written);
+      answers.set(row.key, answer);
+    }),
+  );
+  for (const [index, item] of parsed.request.items.entries()) {
+    const row = rows[index];
+    const saved = row && answers.get(row.key);
+    if (!saved) {
       counts.skipped += 1;
       continue;
     }
@@ -217,23 +271,52 @@ export async function handleRatings(
     }),
   );
 
-  const response: RatingsResponse = { cacheVersion: env.cacheVersion, results };
-  return Response.json(response);
+  return { cacheVersion: env.cacheVersion, results };
 }
 
-/** One instructor: KV hit, or the school search, then `storeHit` for rated and unrated only. */
+interface SavedRating {
+  key: string;
+  result: RatingResult;
+  cached: boolean;
+}
+
+interface Prepared {
+  item: RatingRequestItem;
+  name: ParsedName;
+  key: string;
+}
+
+function prepare(item: RatingRequestItem, version: number): Prepared | null {
+  const name = parseInstructor(item.name);
+  if (!name) return null;
+  const key = localCacheKey(version, item.campus, item.subject, name);
+  return { item, name, key };
+}
+
+async function resolveRating(
+  { item, name, key }: Prepared,
+  cached: RatingResult | null,
+  env: Env,
+  budget: FetchBudget,
+  nowMs: number,
+  written: Set<string>,
+): Promise<SavedRating> {
+  if (cached) return { key, result: cached, cached: true };
+  const result = await searchSchools(item, name, env, budget, nowMs);
+  await storeHit(env.RATINGS, key, result, nowMs, written);
+  return { key, result, cached: false };
+}
+
+/** The scheduled warmer processes one instructor at a time. */
 export async function rememberRating(
   item: RatingRequestItem,
   env: Env,
   budget: FetchBudget,
   nowMs: number,
   written: Set<string>,
-): Promise<{ key: string; result: RatingResult; cached: boolean } | null> {
-  const name = parseInstructor(item.name);
-  if (name === null) return null;
-  const key = localCacheKey(env.cacheVersion, item.campus, item.subject, name);
-  const cached = await readFresh(env.RATINGS, key, nowMs);
-  const result = cached ?? (await searchSchools(item, name, env, budget, nowMs));
-  if (cached === null) await storeHit(env.RATINGS, key, result, nowMs, written);
-  return { key, result, cached: cached !== null };
+): Promise<SavedRating | null> {
+  const row = prepare(item, env.cacheVersion);
+  if (!row) return null;
+  const cached = await readFresh(env.RATINGS, row.key, nowMs);
+  return resolveRating(row, cached, env, budget, nowMs, written);
 }

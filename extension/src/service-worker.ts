@@ -57,7 +57,17 @@ function unavailableFor(items: readonly RatingRequestItem[]): RatingsResponse {
   return { cacheVersion: 1, results };
 }
 
-async function readClientId(local: Stored): Promise<string> {
+const creatingId = new WeakMap<Stored, Promise<string>>();
+
+function readClientId(local: Stored): Promise<string> {
+  const pending = creatingId.get(local);
+  if (pending) return pending;
+  const id = loadClientId(local).finally(() => creatingId.delete(local));
+  creatingId.set(local, id);
+  return id;
+}
+
+async function loadClientId(local: Stored): Promise<string> {
   try {
     const stored = await local.get(STORAGE_KEYS.clientId);
     const existing = stored[STORAGE_KEYS.clientId];
@@ -69,7 +79,7 @@ async function readClientId(local: Stored): Promise<string> {
   try {
     await local.set({ [STORAGE_KEYS.clientId]: created });
   } catch {
-    // shortcut: two tabs can each mint an id before the first write lands; the last write wins
+    // Keep using this id for the current request if storage is unavailable.
   }
   return created;
 }
@@ -414,10 +424,11 @@ function listen(): void {
   // Chrome drops this worker (and Firefox drops the event page) after ~30 idle seconds,
   // so the 429 minute lives in session storage.
   // shortcut: a fetch that takes longer than 30s is killed with the worker, upgrade if a cold batch exceeds that
+  const localArea = storedArea(local);
   api.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (isVersionCheck(message)) {
       void checkVersion(
-        storedArea(local),
+        localArea,
         storedArea(session),
         globalThis.fetch,
         Date.now(),
@@ -428,7 +439,7 @@ function listen(): void {
     if (courseReq !== null) {
       void fetchCourseProfessors(
         courseReq,
-        storedArea(local),
+        localArea,
         storedArea(session),
       ).then(
         (reply) => sendResponse(reply),
@@ -438,7 +449,7 @@ function listen(): void {
     }
     const items = itemsFrom(message);
     if (items === null) return;
-    void fetchRatings(items, storedArea(local), storedArea(session)).then(
+    void fetchRatings(items, localArea, storedArea(session)).then(
       (reply) => sendResponse(reply),
       () => sendResponse(unavailableFor(items)),
     );

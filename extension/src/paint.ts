@@ -1,3 +1,4 @@
+import { chunkRequestItems } from "../../shared/src/batch";
 import {
   isCacheable,
   isRatingResult,
@@ -129,16 +130,31 @@ export function pageWake(): (() => void) | undefined {
 export function pageDeliver(
   onReply: (reply: RatingsResponse) => void,
 ): (message: { items: RatingRequestItem[] }) => void {
-  return (message) => {
-    const runtime = extensionApi()?.runtime;
-    if (runtime?.sendMessage === undefined) return;
-    void runtime.sendMessage(message).then(
-      (value: unknown) => {
-        const parsed = parseRatingsResponse(value);
-        if (parsed !== null) onReply(parsed);
-      },
-      () => undefined,
-    );
+  // Share the queue across scans so incremental Banner updates cannot
+  // multiply the number of simultaneous background requests.
+  const queue: RatingRequestItem[][] = [];
+  const maxActive = 4;
+  let active = 0;
+  const pump = () => {
+    const send = pageDeliverRatings();
+    if (!send) return;
+    while (active < maxActive) {
+      const items = queue.shift();
+      if (!items) return;
+      active++;
+      void send({ items })
+        .then(reply => {
+          if (reply !== null) onReply(reply);
+        })
+        .finally(() => {
+          active--;
+          pump();
+        });
+    }
+  };
+  return ({ items }) => {
+    queue.push(...chunkRequestItems(items));
+    pump();
   };
 }
 

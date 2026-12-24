@@ -19,14 +19,54 @@ const RMP_GRAPHQL = "https://www.ratemyprofessors.com/graphql";
 const UPSTREAM_BLOCK_MS = 5 * 60 * 1000;
 
 /** Public pagination query (ratemyprofessors.com, 2026-10-26). `first: 5` on the initial page cannot ask for 100. */
-const TEACHER_QUERY = `query TeacherSearchPaginationQuery($count: Int!, $cursor: String, $query: TeacherSearchQuery!) {
-  search: newSearch {
-    teachers(query: $query, first: $count, after: $cursor) {
-      edges { node { legacyId firstName lastName department numRatings avgRating avgDifficulty wouldTakeAgainPercent school { name legacyId } } }
-      pageInfo { hasNextPage endCursor }
-    }
-  }
+const TEACHER_FIELDS = `{
+  edges { node { legacyId firstName lastName department numRatings avgRating avgDifficulty wouldTakeAgainPercent school { name legacyId } } }
+  pageInfo { hasNextPage endCursor }
 }`;
+
+interface PageRequest {
+  input: SurnameSearchInput;
+  text: string;
+  cursor: string;
+  finish(page: Page | null): void;
+}
+
+// Only requests from one invocation can share a query. Aliases are generated
+// from array indexes. All user-provided values stay in GraphQL variables.
+function searchQuery(size: number): string {
+  let args = "$count: Int!";
+  let fields = "";
+  for (let index = 0; index < size; index++) {
+    const suffix = index || "";
+    args += `, $cursor${suffix}: String, $query${suffix}: TeacherSearchQuery!`;
+    fields += `search${suffix}: newSearch {
+      teachers(query: $query${suffix}, first: $count, after: $cursor${suffix}) ${TEACHER_FIELDS}
+    }`;
+  }
+  return `query TeacherSearchPaginationQuery(${args}) { ${fields} }`;
+}
+
+const searchQueries = Array.from({ length: UPSTREAM_CONCURRENCY }, (_, index) =>
+  searchQuery(index + 1),
+);
+
+function queryBody(pages: PageRequest[]): string {
+  const variables: Record<string, unknown> = { count: SURNAME_PAGE_SIZE };
+  for (const [index, { input, text, cursor }] of pages.entries()) {
+    const suffix = index || "";
+    variables["cursor" + suffix] = cursor;
+    variables["query" + suffix] = {
+      text,
+      schoolID: schoolGraphqlId(input.schoolId),
+      fallback: true,
+    };
+  }
+  return JSON.stringify({
+    operationName: "TeacherSearchPaginationQuery",
+    query: searchQueries[pages.length - 1],
+    variables,
+  });
+}
 
 export interface FetchBudget {
   used: number;
@@ -149,14 +189,8 @@ function teacherFrom(value: unknown, schoolId: number): Teacher | null {
 }
 
 function pageFrom(value: unknown, schoolId: number): Page | null {
-  if (
-    !isRecord(value) ||
-    !isRecord(value.data) ||
-    !isRecord(value.data.search)
-  ) {
-    return null;
-  }
-  const connection = value.data.search.teachers;
+  if (!isRecord(value)) return null;
+  const connection = value.teachers;
   if (
     !isRecord(connection) ||
     !Array.isArray(connection.edges) ||
@@ -180,11 +214,10 @@ function pageFrom(value: unknown, schoolId: number): Page | null {
   };
 }
 
-async function readPage(
+async function readSearches(
   response: Response,
-  schoolId: number,
   nowMs: number,
-): Promise<Page | "blocked" | null> {
+): Promise<Record<string, unknown> | null> {
   const type = response.headers.get("content-type") ?? "";
   if (response.status === 403 || type.toLowerCase().includes("text/html")) {
     blockUpstream(
@@ -193,12 +226,12 @@ async function readPage(
       response.status === 403 ? "forbidden" : "html",
     );
     await response.body?.cancel();
-    return "blocked";
+    return null;
   }
   const text = await response.text();
   if (text.trimStart().startsWith("<")) {
     blockUpstream(nowMs, response.status, "html");
-    return "blocked";
+    return null;
   }
   if (response.status !== 200) {
     console.warn(
@@ -217,12 +250,11 @@ async function readPage(
     console.warn(JSON.stringify({ event: "rmp_failed", reason: "bad_json" }));
     return null;
   }
-  const page = pageFrom(parsed, schoolId);
-  if (page === null) {
+  if (!isRecord(parsed) || !isRecord(parsed.data)) {
     console.warn(JSON.stringify({ event: "rmp_failed", reason: "no_data" }));
     return null;
   }
-  return page;
+  return parsed.data;
 }
 
 function reserveFetch(input: SurnameSearchInput): boolean {
@@ -237,18 +269,58 @@ function reserveFetch(input: SurnameSearchInput): boolean {
   return true;
 }
 
-async function fetchPage(
+const queues = new WeakMap<FetchBudget, PageRequest[]>();
+
+function fetchPage(
   input: SurnameSearchInput,
   text: string,
   cursor: string,
   nowMs: number,
-): Promise<Page | "blocked" | null> {
+): Promise<Page | null> {
+  return new Promise(resolve => {
+    const budget = input.budget;
+    const page = { input, text, cursor, finish: resolve };
+    if (!budget) {
+      void sendPages([page], nowMs);
+      return;
+    }
+    const queued = queues.get(budget);
+    if (queued && queued.length < UPSTREAM_CONCURRENCY) {
+      queued.push(page);
+      return;
+    }
+    const pages = [page];
+    queues.set(budget, pages);
+    queueMicrotask(() => {
+      if (queues.get(budget) === pages) queues.delete(budget);
+      void sendPages(pages, nowMs);
+    });
+  });
+}
+
+async function sendPages(pages: PageRequest[], nowMs: number): Promise<void> {
+  const first = pages[0];
+  if (!first) return;
+  const data = await fetchSearches(first.input, pages, nowMs);
+  for (const [index, page] of pages.entries()) {
+    const search = data?.["search" + (index || "")];
+    page.finish(pageFrom(search, page.input.schoolId));
+  }
+}
+
+async function fetchSearches(
+  input: SurnameSearchInput,
+  pages: PageRequest[],
+  nowMs: number,
+): Promise<Record<string, unknown> | null> {
   if (!reserveFetch(input)) {
     console.warn(JSON.stringify({ event: "rmp_failed", reason: "budget" }));
     return null;
   }
   await acquire();
   try {
+    // A sibling request may have received a block while this one waited.
+    if (nowMs < blockedUntil) return null;
     // Workers fetch throws unless it is called with the global this.
     const response = await Reflect.apply(input.fetch, globalThis, [
       RMP_GRAPHQL,
@@ -259,22 +331,10 @@ async function fetchPage(
           "Content-Type": "application/json",
           Authorization: `Bearer ${input.token}`,
         },
-        body: JSON.stringify({
-          operationName: "TeacherSearchPaginationQuery",
-          query: TEACHER_QUERY,
-          variables: {
-            count: SURNAME_PAGE_SIZE,
-            cursor,
-            query: {
-              text,
-              schoolID: schoolGraphqlId(input.schoolId),
-              fallback: true,
-            },
-          },
-        }),
+        body: queryBody(pages),
       },
     ]);
-    return await readPage(response, input.schoolId, nowMs);
+    return await readSearches(response, nowMs);
   } catch {
     console.warn(JSON.stringify({ event: "rmp_failed", reason: "throw" }));
     return null;
@@ -311,7 +371,7 @@ function loadSurname(
     let cursor = "";
     for (let page = 0; page < MAX_PAGES_PER_SURNAME_SCHOOL; page += 1) {
       const loaded = await fetchPage(input, text, cursor, nowMs);
-      if (loaded === "blocked" || loaded === null) {
+      if (loaded === null) {
         return null;
       }
       teachers.push(...loaded.teachers);
@@ -355,7 +415,9 @@ export async function loadSchoolTeachers(
   if (full === null) {
     return null;
   }
-  if (full.truncated) {
+  // Only compound surnames can require the fallback. Avoid ranking twice
+  // for every simple surname on a cold batch.
+  if (full.truncated || input.name.familyFinalKey === input.name.familyKey) {
     return full;
   }
   const ranked = rankMatch(
@@ -366,7 +428,6 @@ export async function loadSchoolTeachers(
   );
   const needsFinal =
     ranked.status === "not_listed" &&
-    input.name.familyFinalKey !== input.name.familyKey &&
     !hasFamilyHit(full.teachers, input.name.familyKey);
   if (!needsFinal) {
     return full;

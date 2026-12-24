@@ -336,7 +336,31 @@ export function observeGrid(
     if (stopped || frame !== null) return;
     frame = view.requestAnimationFrame(scan);
   };
-  const observer = new view.MutationObserver(schedule);
+  // Our own inserts and replacements would otherwise trigger a full table
+  // scan and another storage read for each partial reply. Keep removals visible.
+  const observer = new view.MutationObserver((records) => {
+    const inserted = new Set<Node>();
+    const removed = new Set<Node>();
+    for (const record of records) {
+      if (
+        record.type === "attributes" &&
+        record.attributeName === "class" &&
+        (record.target as Element).matches("td.rspr-cell, .rspr-chip")
+      ) continue;
+      if (
+        record.type !== "childList" ||
+        ![...record.addedNodes, ...record.removedNodes].every(
+          node => node.nodeType === 1 && (node as Element).matches(".rspr-chip"),
+        )
+      ) return schedule();
+      // Some DOMs split a replacement into separate insert and remove records.
+      if (record.addedNodes.length) inserted.add(record.target);
+      if (record.removedNodes.length) removed.add(record.target);
+    }
+    for (const target of removed) {
+      if (!inserted.has(target)) return schedule();
+    }
+  });
   observer.observe(parent, {
     attributes: true,
     childList: true,
