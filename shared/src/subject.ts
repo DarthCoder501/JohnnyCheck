@@ -89,6 +89,7 @@ export function normalizeSubject(
   if (text == null) {
     return null;
   }
+  if (/^[a-zA-Z0-9]+(?: [a-zA-Z0-9]+)*$/.test(text)) return text.toLowerCase();
   const normalized = foldDiacritics(
     cleanText(text).replace(COLLEGE_CODE_SUFFIX, ""),
   )
@@ -166,14 +167,15 @@ export function compareSubject(
   subject: string | null | undefined,
   department: string | null | undefined,
 ): SubjectComparison {
-  if (
-    subjectTokens(subject).length === 0 ||
-    isUmbrellaDepartment(department) ||
-    subjectTokens(department).length === 0
-  ) {
+  const words = subjectTokens(subject);
+  if (!words.length || isUmbrellaDepartment(department)) {
     return { agreement: "unknown", overlap: 0 };
   }
-  const overlap = subjectOverlap(subject, department);
+  const tokens = new Set(subjectTokens(department));
+  if (!tokens.size) {
+    return { agreement: "unknown", overlap: 0 };
+  }
+  const overlap = words.filter(word => tokens.has(word)).length;
   return overlap > 0
     ? { agreement: "match", overlap }
     : { agreement: "conflict", overlap: 0 };

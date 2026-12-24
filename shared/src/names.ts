@@ -124,7 +124,7 @@ function isSuffix(
   wordsBeforeComma: number,
   minWordsBeforeComma: number,
 ): boolean {
-  if (isDottedInitialism(token)) {
+  if (token.includes(".") && isDottedInitialism(token)) {
     return true;
   }
   const form = bareForm(token);
@@ -225,7 +225,7 @@ function buildParsedName(
     givenKey,
     middleKeys: middles.map(nameKey),
     familyKey,
-    familyFinalKey: nameKey(familyFinal),
+    familyFinalKey: familyFinal === family ? familyKey : nameKey(familyFinal),
   };
 }
 
@@ -237,6 +237,16 @@ export function parseInstructor(raw: string): ParsedName | null {
   const text = cleanText(raw);
   if (isPlaceholder(text)) {
     return null;
+  }
+  // Simple Banner names need no comma, title, suffix or particle parsing.
+  // A three-word row qualifies only when the middle word is an initial.
+  const simple = /^([A-Za-z]+) (?:([A-Za-z]\.?) )?([A-Za-z]+)$/.exec(text);
+  if (simple) {
+    const [, first, middle, last] = simple;
+    if (first && last && !SUFFIXES.has(last.toLowerCase()) &&
+        (!middle || !LEADING_TITLES.has(first.toLowerCase()))) {
+      return buildParsedName(first, middle ? [middle] : [], [last]);
+    }
   }
   const tokens = tokenize(
     dropParentheticals(text).replace(/\b(Ph|Ed)\.\s+D\b\.?/gi, "$1.D."),
@@ -279,6 +289,11 @@ export function rmpNameKeys(
   firstName: string,
   lastName: string,
 ): PersonKeys | null {
+  if (/^[A-Za-z]+$/.test(firstName) && /^[A-Za-z]+$/.test(lastName)) {
+    const familyKey = lastName.toLowerCase();
+    if (SUFFIXES.has(familyKey)) return null;
+    return { givenKey: firstName.toLowerCase(), middleKeys: [], familyKey };
+  }
   const givenWords = tokenize(
     dropParentheticals(cleanText(firstName)).replace(/"[^"]*"|“[^”]*”/g, " "),
   ).filter((token) => token !== COMMA);

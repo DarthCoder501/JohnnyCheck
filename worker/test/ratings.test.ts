@@ -112,6 +112,24 @@ function emptyPage(hasNextPage: boolean, endCursor: string | null) {
   return page([], hasNextPage, endCursor);
 }
 
+// GraphQL returns one independent connection for each aliased search.
+async function combined(...responses: Response[]) {
+  const data: Record<string, unknown> = {};
+  for (const [i, response] of responses.entries()) {
+    const body = await response.json() as { data: { search: unknown } };
+    data["search" + (i || "")] = body.data.search;
+  }
+  return Response.json({ data });
+}
+
+function schoolsOf(fetchImpl: ReturnType<typeof vi.fn>) {
+  const init = fetchImpl.mock.calls[0]?.[1] as RequestInit;
+  const { variables } = JSON.parse(String(init.body));
+  return Object.keys(variables)
+    .filter(key => key.startsWith("query"))
+    .map(key => variables[key].schoolID);
+}
+
 function callsOf(fetchImpl: ReturnType<typeof vi.fn>) {
   return fetchImpl.mock.calls.map((call) => {
     const init = call[1] as RequestInit;
@@ -141,6 +159,56 @@ async function post(items: RatingRequestItem[], env: Env) {
 }
 
 describe("POST /v1/ratings", () => {
+  it("overlaps distinct reads and shares a single write for aliases", async () => {
+    const kv = memoryKv();
+    const reads: Array<() => void> = [];
+    kv.get = () => new Promise(resolve => reads.push(() => resolve(null)));
+    const upstream = stub(vi.fn(async () =>
+      combined(emptyPage(false, null), page([node()], false, null)),
+    ));
+    const response = post([
+      item({ key: "first" }),
+      item({ key: "alias" }),
+      item({ key: "other", name: "Ann Jones" }),
+    ], envFor(kv));
+    await vi.waitFor(() => expect(reads).toHaveLength(2));
+    reads[1]?.();
+    reads[0]?.();
+    const reply = parseRatingsResponse(await (await response).json());
+    expect(Object.keys(reply?.results ?? {})).toEqual(["first", "alias", "other"]);
+    expect(reply?.results.first).toMatchObject({ status: "rated" });
+    expect(reply?.results.alias).toEqual(reply?.results.first);
+    expect(kv.puts).toHaveLength(1);
+    expect(reply?.results.other).toMatchObject({ status: "not_listed" });
+    expect(upstream).toHaveBeenCalledTimes(2);
+  });
+
+  it("bulk reads distinct canonical keys and only searches missing instructors", async () => {
+    const kv = memoryKv();
+    const env = envFor(kv);
+    const upstream = stub(vi.fn(async () => page([node()], false, null)));
+    await post([item()], env);
+    const bulk = vi.fn(async (keys: string[]) => {
+      const values = new Map<string, { value: string | null }>();
+      for (const key of keys) values.set(key, { value: await kv.get(key) });
+      return values;
+    });
+    env.RATINGS.getWithMetadata = bulk;
+    upstream.mockClear();
+    const response = await post([
+      item({ key: "one" }),
+      item({ key: "two" }),
+      item({ key: "three", name: "Ann Jones" }),
+    ], env);
+    const results = parseRatingsResponse(await response.json())?.results;
+    expect(bulk).toHaveBeenCalledTimes(1);
+    expect(bulk.mock.calls[0]?.[0]).toHaveLength(2);
+    expect(results?.one).toMatchObject({ status: "rated" });
+    expect(results?.two).toEqual(results?.one);
+    expect(results?.three).toMatchObject({ status: "not_listed" });
+    expect(callsOf(upstream).map(call => call.variables.query.text)).toEqual(["Jones", "Jones"]);
+  });
+
   it("returns the version cacheVersion and serves a stored rating until its TTL", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-01-01T00:00:00Z"));
@@ -343,9 +411,11 @@ describe("POST /v1/ratings", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it("searches school 3991 on an Online Learning miss and stops at 48 upstream calls", async () => {
+  it("searches school 3991 on an Online Learning miss and combines 48 logical pages into eight upstream calls", async () => {
     const kv = memoryKv();
-    const online = stub(vi.fn(async () => emptyPage(false, null)));
+    const online = stub(vi.fn(async () =>
+      combined(...Array.from({ length: 4 }, () => emptyPage(false, null))),
+    ));
     const missed = parseRatingsResponse(
       await (
         await post(
@@ -356,7 +426,7 @@ describe("POST /v1/ratings", () => {
     );
     expect(missed?.results.row).toMatchObject({ status: "not_listed" });
     expect(
-      callsOf(online).map((call) => call.variables.query.schoolID),
+      schoolsOf(online),
     ).toEqual([
       schoolGraphqlId(SCHOOL_IDS.queens),
       schoolGraphqlId(SCHOOL_IDS.statenIsland),
@@ -376,18 +446,15 @@ describe("POST /v1/ratings", () => {
     ];
     const worst = stub(
       vi.fn(async (_url: string, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body)) as {
-          variables: { cursor: string; query: { text: string } };
-        };
-        const finalToken = !body.variables.query.text.includes(" ");
-        if (!finalToken) {
-          return body.variables.cursor === ""
-            ? emptyPage(true, "p2")
-            : emptyPage(false, null);
-        }
-        return body.variables.cursor === ""
-          ? emptyPage(true, "f2")
-          : emptyPage(true, "f3");
+        const { variables } = JSON.parse(String(init?.body));
+        const pages = Object.keys(variables).filter(k => k.startsWith("query")).map(k => {
+          const cursor = variables[k.replace("query", "cursor")];
+          if (variables[k].text.includes(" ")) {
+            return cursor === "" ? emptyPage(true, "p2") : emptyPage(false, null);
+          }
+          return cursor === "" ? emptyPage(true, "f2") : emptyPage(true, "f3");
+        });
+        return combined(...pages);
       }),
     );
     const response = await post(
@@ -395,7 +462,8 @@ describe("POST /v1/ratings", () => {
       envFor(kv),
     );
     expect(response.status).toBe(200);
-    expect(worst).toHaveBeenCalledTimes(48);
+    expect(worst).toHaveBeenCalledTimes(8);
+    expect(schoolsOf(worst)).toHaveLength(6);
     expect(kv.puts).toEqual([]);
   });
 
@@ -489,105 +557,41 @@ describe("POST /v1/ratings", () => {
   });
 
   it("keeps an Online Learning row possible until one person is unique across the four schools", async () => {
-    const unique = stub(
-      vi
-        .fn(async () => emptyPage(false, null))
-        .mockResolvedValueOnce(
-          page(
-            [node({ school: { name: "Queens", legacyId: SCHOOL_IDS.queens } })],
-            false,
-            null,
-          ),
-        ),
-    );
-    const one = parseRatingsResponse(
-      await (
-        await post([item({ campus: "Online Learning" })], envFor(memoryKv()))
-      ).json(),
-    );
-    expect(unique).toHaveBeenCalledTimes(4);
-    expect(one?.results.row).toMatchObject({ match: "exact", legacyId: 42 });
-
-    resetSurnameIsolate();
-    const both = stub(
-      vi
-        .fn(async () => emptyPage(false, null))
-        .mockResolvedValueOnce(page([node({ legacyId: 1 })], false, null))
-        .mockResolvedValueOnce(
-          page(
-            [
-              node({
-                legacyId: 2,
-                school: {
-                  name: "Staten Island",
-                  legacyId: SCHOOL_IDS.statenIsland,
-                },
-              }),
-            ],
-            false,
-            null,
-          ),
-        ),
-    );
-    const two = parseRatingsResponse(
-      await (
-        await post(
-          [item({ key: "two", campus: "Online Learning" })],
-          envFor(memoryKv()),
-        )
-      ).json(),
-    );
-    expect(
-      callsOf(both).map((call) => call.variables.query.schoolID),
-    ).toContain(schoolGraphqlId(SCHOOL_IDS.statenIsland));
-    expect(two?.results.two).toMatchObject({ match: "possible" });
-
-    resetSurnameIsolate();
-    const duplicate = stub(
-      vi.fn(async () =>
-        page(
-          [
-            node({
-              legacyId: 7,
-              school: { name: "Queens", legacyId: SCHOOL_IDS.queens },
-            }),
-          ],
-          false,
-          null,
-        ),
-      ),
-    );
-    const same = parseRatingsResponse(
-      await (
-        await post(
-          [item({ key: "same", campus: "Online Learning" })],
-          envFor(memoryKv()),
-        )
-      ).json(),
-    );
-    expect(duplicate).toHaveBeenCalledTimes(4);
-    expect(same?.results.same).toMatchObject({ match: "exact", legacyId: 7 });
-
-    resetSurnameIsolate();
-    const partial = stub(
-      vi
-        .fn(async () => emptyPage(false, null))
-        .mockResolvedValueOnce(page([node()], false, null))
-        .mockResolvedValueOnce(emptyPage(true, "more"))
-        .mockResolvedValueOnce(emptyPage(true, "again")),
-    );
-    const unfinished = parseRatingsResponse(
-      await (
-        await post(
-          [item({ key: "open", campus: "Online Learning" })],
-          envFor(memoryKv()),
-        )
-      ).json(),
-    );
-    expect(partial.mock.calls.length).toBeGreaterThan(2);
-    expect(unfinished?.results.open).toMatchObject({
+    const empty = () => emptyPage(false, null);
+    const hit = (legacyId: number) => page([node({ legacyId })], false, null);
+    async function online(...pages: Response[]) {
+      resetSurnameIsolate();
+      const upstream = stub(vi.fn(async () => combined(...pages)));
+      const response = await post([item({ campus: "Online Learning" })], envFor(memoryKv()));
+      expect(upstream).toHaveBeenCalledTimes(1);
+      expect(schoolsOf(upstream)).toContain(schoolGraphqlId(SCHOOL_IDS.statenIsland));
+      return parseRatingsResponse(await response.json())?.results.row;
+    }
+    expect(await online(hit(42), empty(), empty(), empty())).toMatchObject({
+      match: "exact", legacyId: 42,
+    });
+    expect(await online(hit(1), hit(2), empty(), empty())).toMatchObject({
       match: "possible",
-      legacyId: 42,
+    });
+    expect(await online(hit(7), hit(7), hit(7), hit(7))).toMatchObject({
+      match: "exact", legacyId: 7,
+    });
+    expect(await online(hit(9), empty())).toMatchObject({
+      match: "possible", legacyId: 9,
+    });
+
+    resetSurnameIsolate();
+    const partial = stub(vi.fn(async () => emptyPage(true, "again"))
+      .mockResolvedValueOnce(await combined(
+        hit(42), emptyPage(true, "more"), empty(), empty(),
+      )));
+    const response = await post([item({ campus: "Online Learning" })], envFor(memoryKv()));
+    expect(callsOf(partial)[1]?.variables.cursor).toBe("more");
+    expect(callsOf(partial)[1]?.variables.query.schoolID).toBe(
+      schoolGraphqlId(SCHOOL_IDS.statenIsland),
+    );
+    expect(parseRatingsResponse(await response.json())?.results.row).toMatchObject({
+      match: "possible", legacyId: 42,
     });
   });
 

@@ -114,6 +114,12 @@ function candidatesFor(
   const full = [];
   const fallback = [];
   for (const teacher of teachers) {
+    // Fuzzy upstream pages can contain hundreds of unrelated surnames.
+    // Only plain ASCII words are safe to reject before suffix/Unicode parsing.
+    if (/^[a-zA-Z]+$/.test(teacher.lastName)) {
+      const family = teacher.lastName.toLowerCase();
+      if (family !== name.familyKey && family !== name.familyFinalKey) continue;
+    }
     const keys = rmpNameKeys(teacher.firstName, teacher.lastName);
     if (keys === null) {
       continue;

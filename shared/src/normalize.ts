@@ -51,6 +51,7 @@ function decodeEntity(match: string, body: string): string {
 
 /** Banner double-escapes some text, so a cell can literally read `DATA SECURITY &amp; CRYPTOGRAPHY`. */
 export function decodeEntities(text: string): string {
+  if (!text.includes("&")) return text;
   let current = text;
   for (let pass = 0; pass < 3; pass += 1) {
     const next = current.replace(ENTITY_PATTERN, decodeEntity);
@@ -71,6 +72,7 @@ export function cleanText(text: string): string {
 }
 
 export function foldDiacritics(text: string): string {
+  if (!/[^\x00-\x7f]/.test(text)) return text;
   return text
     .normalize("NFKD")
     .replace(/\p{M}+/gu, "")
@@ -82,12 +84,18 @@ export function foldDiacritics(text: string): string {
 
 /** Comparison key: folded, lowercased, and stripped of everything but letters and digits. */
 export function nameKey(text: string): string {
+  // Initials, apostrophes and hyphens are common. Keep entity decoding and
+  // full Unicode normalization for the remaining inputs.
+  if (/^[a-zA-Z0-9 .'-]+$/.test(text)) {
+    return text.toLowerCase().replace(/[^a-z0-9]+/g, "");
+  }
   return foldDiacritics(cleanText(text))
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, "");
 }
 
 export function dropParentheticals(text: string): string {
+  if (!text.includes("(") && !text.includes(")")) return collapseWhitespace(text);
   let current = text;
   let previous: string;
   do {

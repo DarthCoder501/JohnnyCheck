@@ -869,3 +869,13 @@ describe("batch limits", () => {
     ).toBe(false);
   });
 });
+
+it("keeps plain Banner names identical to their annotated forms", () => {
+  for (const name of [
+    "Ann Smith", "Joan E. DeBello", "Geoffrey Norman Dick", "Ada Van Nguyen",
+    "Dr Jane Doe", "Jill Lee Jr", "John St. James", "To Be Determined",
+    "TBA Staff", "María José García", "Anne-Marie O’Brien",
+  ]) {
+    expect(parseInstructor(name)).toEqual(parseInstructor(name + " (Primary)"));
+  }
+});
